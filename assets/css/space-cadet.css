@@ -88,9 +88,61 @@
 .sc-circuits { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:15px 0; }
 .sc-circuits span { padding:8px; border:1px solid #6d7487; font:.65rem monospace; color:#a8b4c8; overflow-wrap:anywhere; }
 .sc-circuits .sc-on { color:#b8ffe6; border-color:#69d3aa; background:#16483f; }
-.sc-status { min-height:2.8em; padding:10px 16px; background:#102138; color:#b1d0df; font-size:.78rem; line-height:1.5; border-top:1px solid #263d57; }
+.sc-status { min-height:2.8em; padding:10px 16px; background:#102138; color:#b1d0df; font-size:.875rem; line-height:1.5; border-top:1px solid #263d57; }
 .sc-game .sc-tools { display:flex; gap:8px; flex-wrap:wrap; margin-top:20px; }
 .sc-game .sc-tools button { font-size:.7rem; padding:6px 10px; }
+.sc-chapters { display:grid; gap:8px; margin:14px 0 20px; }
+.sc-sidebar p,.sc-log li { font-size:.875rem; }
+.sc-game .sc-actions button { font-size:.875rem; }
+.sc-game .sc-chapters button { text-align:left; font-size:.875rem; padding:10px; }
+.sc-game [aria-pressed="true"] { background:#194f60; border-color:#8de5df; color:#e4fffa; }
+.sc-sidebar .sc-explorer { color:#c8b5ee; font-size:.875rem; padding:10px 0; border-block:1px solid #354763; }
+.sc-sidebar .sc-save { margin-top:20px; }
+.sc-instrument { margin-top:16px; }
+.sc-instrument p { font-size:1rem; line-height:1.65; font-family:inherit; }
+.sc-instrument :is(button,strong) { font-size:.875rem; }
+.sc-instrument .sc-job-heading { font-size:.75rem; line-height:1.6; }
+.sc-instrument .sc-job-feedback { padding:12px; background:#122d40; border-left:3px solid #76cfc0; font:400 .875rem/1.7 monospace; }
+.sc-network { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; padding:14px 0; }
+.sc-network > div { display:grid; gap:8px; text-align:center; position:relative; padding:10px 4px; background:#163347; border-top:2px solid #6c9fb3; }
+.sc-network small { font:.75rem/1.5 monospace; color:#9cb7c9; }
+.sc-network button { width:100%; padding:10px 4px; }
+.sc-network strong { padding:10px 0; color:#b5f0dd; }
+.sc-binary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; max-width:420px; margin:16px auto; }
+.sc-binary button { display:grid; justify-items:center; gap:5px; padding:12px; }
+.sc-binary small { font-size:.875rem; color:#a2c2d0; }
+.sc-binary b { font:700 1.5rem monospace; }
+.sc-scope-layout { display:grid; grid-template-columns:minmax(140px,1fr) minmax(0,1.4fr); gap:24px; align-items:center; }
+.sc-scope { position:relative; display:grid; place-items:center; width:100%; max-width:240px; aspect-ratio:1; margin:auto; overflow:hidden; border:8px solid #4d6b83; border-radius:50%; background:radial-gradient(circle,#1c4e5a,#091e2e); box-shadow:0 0 0 2px #9fbcc9,inset 0 0 0 4px #0a192b; }
+.sc-scope::after { content:''; position:absolute; inset:10%; border:1px solid #a0d9d033; border-radius:50%; pointer-events:none; }
+.sc-scope > span { position:absolute; bottom:12%; right:16%; color:#b9e9dd; font:.875rem monospace; }
+.sc-lattice { display:grid; grid-template-columns:repeat(3,22px); gap:12px; filter:blur(var(--sc-blur)); transform:scale(var(--sc-zoom)); }
+.sc-lattice i { width:22px; height:22px; background:#6ab7bb; border:3px solid #a3e6dc; box-shadow:inset 3px 3px #397c86; }
+.sc-lattice-unknown { gap:17px; }
+.sc-lattice-unknown i { background:#b49cd9; border-color:#e3c5ff; transform:rotate(45deg); box-shadow:inset 3px 3px #7d65a4; }
+.sc-instrument .sc-scope-caption { text-align:center; font:.75rem/1.7 monospace; color:#9ddfcf; }
+.sc-scope-settings { display:grid; gap:10px; }
+.sc-option-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+.sc-spectra { width:100%; border-collapse:collapse; font-size:.875rem; text-align:left; margin:16px 0; }
+.sc-spectra caption { text-align:left; color:#a8c5d4; padding-bottom:12px; }
+.sc-spectra :is(th,td) { border-bottom:1px solid #3c5770; padding:12px 8px; }
+.sc-spectrum-unknown { background:#352c50; color:#edd8ff; }
+.sc-discovery-card { display:flex; gap:16px; align-items:center; border:1px solid #a58acb; background:#251e3b; padding:18px; margin-bottom:16px; }
+.sc-discovery-card > b { font:700 2.5rem monospace; color:#e1baff; padding:12px; border:2px solid #b08ac8; }
+.sc-discovery-card :is(strong,small) { display:block; line-height:1.7; }
+.sc-discovery-card small { color:#c5b8db; font-size:.875rem; }
+.sc-deck-map { list-style:none; padding:0; display:grid; gap:0; }
+.sc-deck-map li { display:flex; gap:14px; padding:14px; border-left:2px solid #456580; }
+.sc-deck-map li[aria-current] { border-left-color:#83e3d3; background:#174153; }
+.sc-deck-map li > span { font:700 1.1rem monospace; color:#96c2d5; }
+.sc-deck-map small { display:block; color:#a4bed1; font-size:.875rem; line-height:1.7; }
+.sc-field-notes { display:grid; gap:12px; }
+.sc-field-notes article { padding:16px; border:1px solid #3f5f78; background:#10283b; }
+.sc-field-notes h4 { margin:8px 0; color:#ddedf5; font-size:1rem; }
+.sc-field-notes small { color:#9be3d0; font:.75rem/1.5 monospace; }
+.sc-field-notes p { font-size:1rem; margin:0; }
+.sc-field-notes .sc-element-note { border-color:#ad8bce; background:#28213c; }
+@media(max-width:600px) { .sc-scope-layout { grid-template-columns:1fr; gap:16px; } .sc-scope { max-width:190px; } .sc-network { grid-template-columns:repeat(2,minmax(0,1fr)); } .sc-discovery-card { padding:12px; gap:10px; } .sc-discovery-card > b { font-size:1.8rem; padding:8px; } }
 @media(max-width:950px) { .sc-layout { grid-template-columns:1fr; } .sc-sidebar { border-left:0; border-top:1px solid var(--sc-line); } .sc-log { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:500px) { .sc-header { padding:16px; gap:8px; } .sc-badge { font-size:.55rem; padding:4px 6px; } .sc-location { font-size:.58rem; padding:10px; } .sc-controls { padding:10px; gap:8px; } .sc-actions { gap:5px; max-width:180px; } .sc-actions button { font-size:.68rem; padding:8px; } .sc-help { padding-inline:12px; } .sc-sidebar { padding:16px; } }
 @media(max-width:500px) { .sc-dialog { margin:8px; padding:14px; } .sc-message-scroll { font-size:.76rem; } .sc-message-footer { align-items:flex-start; flex-direction:column; gap:8px; } .sc-job { padding:10px; } .sc-relay-bank { gap:5px; } .sc-relay-unit button { padding:8px; font-size:.7rem; } .sc-signal { font-size:.9rem; } }

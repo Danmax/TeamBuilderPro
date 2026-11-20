@@ -394,8 +394,8 @@ TEAM_BUILDER_ROOM_RENDERERS.renderLobby = function renderLobby() {
 
         <button type="button" class="card" data-action="start-space-cadet" aria-label="Start Space Cadet" style="${enabledActivities['space-cadet'] === false ? 'display:none;' : ''}">
           <div class="card-icon">🛸</div>
-          <h3 class="card-title">Space Cadet: First Launch</h3>
-          <p class="card-desc">Explore the Aurora, qualify as a cadet, and fly your first solo rescue mission. Playable preview.</p>
+          <h3 class="card-title">Space Cadet: Aurora Adventures</h3>
+          <p class="card-desc">Explore six ship areas across two solo chapters. Solve technical puzzles, discover an element, and battle alien bosses.</p>
         </button>
 
         <button type="button" class="card" data-action="start-cosmos-bound" aria-label="Start Cosmos Bound" style="${enabledActivities['cosmos-bound'] === false ? 'display:none;' : ''}">

@@ -351,7 +351,7 @@ window.TEAM_BUILDER_STATIC_DATA = {
     { id: 'rock-paper-scissors', icon: '✊', label: 'Rock Paper Scissors' },
     { id: 'chess-lobby', icon: '♟️', label: 'Chess Lobby' },
     { id: 'cosmos-bound', icon: '🚀', label: 'Cosmos Bound' },
-    { id: 'space-cadet', icon: '🛸', label: 'Space Cadet: First Launch' }
+    { id: 'space-cadet', icon: '🛸', label: 'Space Cadet: Aurora Adventures' }
   ],
   GAME_ACTIVITY_IDS: [
     'lightning-trivia',

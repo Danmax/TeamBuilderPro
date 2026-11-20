@@ -61,6 +61,7 @@ The app runs locally with Socket.IO and JSON persistence by default. Runtime fil
 - Memory
 - Chess Lobby
 - Cosmos Bound
+- Space Cadet: Aurora Adventures
 
 ## Notable Features
 
@@ -76,6 +77,12 @@ The app runs locally with Socket.IO and JSON persistence by default. Runtime fil
 - Battleship fleet setup with drag-and-drop placement, board re-selection, quick rotate, double-tap rotate, next-vessel shortcuts, and in-map ready controls.
 - Bingo cards with multiple marker styles, colorable classic cover tokens, local Bingo voice announcements, live-ball draw interaction, and win celebration.
 - DJ Booth with two deck sources, YouTube playlist/video support, local file decks, room-shared uploaded tracks, mic clip recording, crossfader/master controls, deck playheads, sound pads, broadcast banner, and animated booth lights.
+
+## Space Cadet: Aurora Adventures
+
+Start **Space Cadet** from the activity library. Each participant plays a personal solo campaign using their existing character. Complete **First Launch** to open **Level 2: The Hidden Element**, then explore the cargo workshop, xenoscience lab, and observation bridge. Repair a signal-processing chain, encode a binary address, compare focused microscope slides and simulated spectra, and discover fictional Aurorium. Its resonance pulse exposes the Prism Warden's shield emitters before a tougher three-phase boss fight.
+
+Explore all six connected ship areas for five optional field notes. **Ship map**, **Field notebook**, chapter selection, staged puzzle hints, and boss checkpoints support exploration and retries. Use WASD/arrows to move, E to interact, Space to fire, Shift to shield, Q to pulse, and P to pause; touch controls support simultaneous movement and actions. Existing First Launch saves migrate automatically. Completed jobs and discoveries save per browser profile; unfinished puzzle setups reset after reload. These local preview missions do not award or spend wallet coins. See [the campaign plan](SPACE_CADET_PLAN.md) for mechanics and implementation details.
 
 ## Cosmos Bound
 

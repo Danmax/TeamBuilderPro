@@ -1,20 +1,51 @@
 # Space Cadet: Zero to Hero
 
-Status: campaign plan with an initial playable preview implemented. The larger campaign, trusted rewards, and ship upgrades remain planned.
+Status: two playable solo chapters implemented: First Launch and The Hidden Element. The larger campaign, trusted rewards, and ship upgrades remain planned.
 
-## Current playable slice
+## Current playable chapters
 
-Launch **Space Cadet: First Launch** from a room's activity picker. The host starts the activity; each participant plays an independent solo adventure. The preview includes connected crew quarters, engineering/training, and hangar rooms; collision-aware walking; a staged relay diagnosis, power-routing, and load-test job; a hands-on flight simulator; a starter ship; a supply-pod rescue; drones, asteroids, repair/rapid-fire pickups, and Scrap Maw with escalating attack patterns.
+Launch **Space Cadet: Aurora Adventures** from a room's activity picker. The host starts the activity; each participant plays an independent solo adventure. First Launch includes connected crew quarters, engineering/training, and hangar rooms; collision-aware walking; a staged relay diagnosis, power-routing, and load-test job; a hands-on flight simulator; a starter ship; a supply-pod rescue; drones, asteroids, repair/rapid-fire pickups, and Scrap Maw with escalating attack patterns.
 
 Jobs use framed RPG dialogue with a named speaker, a comms portrait, paged character-by-character messages, and instant text reveal. The relay must be scanned before routing, and its repair is saved only after a successful load test. Flight qualification requires navigating three beacons, shooting three targets, and absorbing two real simulated pulses with the shield. The simulator causes no hull damage. All task completions retain the success animation; reduced-motion settings show static success feedback and instant dialogue text. Existing earned qualifications remain valid in saved previews.
 
-Keyboard and touch controls, pause, personal browser-local progress, a boss checkpoint, retries, a debrief, and returning to the hangar are implemented. Pixel scenery and the initial character adapter are drawn directly in Canvas 2D; the concept board remains a separate art reference. The adapter currently preserves species, basic hair, skin/fur, and outfit colors, with simplified hats. Complete accessory and body-shape mapping, richer animation, the bridge, and sound design remain future art work.
+Keyboard and touch controls, pause, personal browser-local progress, separate chapter boss checkpoints, retries, debriefs, and returning to the hangar are implemented. Pixel scenery and the initial character adapter are drawn directly in Canvas 2D; the concept board remains a separate art reference. The adapter currently preserves species, basic hair, skin/fur, and outfit colors, with simplified hats. Complete accessory and body-shape mapping, richer animation, a panoramic bridge art pass, and sound design remain future work.
 
 This preview awards and spends no coins and provides no permanent upgrade shop. Flight is simulated locally, not server-verified. Progress belongs to this browser's player profile; clearing storage removes it. It does not promise cross-device saves or cooperative flight. Replay starts a new sortie while keeping qualifications and completed objectives. Returning to the hangar retains a boss checkpoint when reached; choosing New adventure explicitly resets only this preview's local progress.
 
 Implementation: `assets/js/games/space-cadet-core.js` (rules and collision), `assets/js/activities/space-cadet.js` (pixel rendering, input, local saves, and lifecycle), and `assets/css/space-cadet.css` (HUD and responsive controls). The activity registers through the existing registry and respects the room/admin activity settings.
 
 Visual development: [art direction and reference analysis](docs/design/space-cadet/ART_DIRECTION.md), including the [first concept board](docs/design/space-cadet/visual-direction-v1.png). Establish the room, character, ship, and combat art studies before producing the full chapter asset library.
+
+## Level 2: The Hidden Element
+
+The rescued supply pod contains a research fragment hidden by a false cargo label. Defeating Scrap Maw opens the hangar's right-hand bulkhead. The chapter picker and First Launch debrief also provide entry to Level 2. Players retain Level 1 qualifications and can select either chapter when aboard the ship.
+
+| Stop | Playable activity | Skill and payoff |
+| --- | --- | --- |
+| Cargo & signal workshop | Cycle four modules into Sensor → Filter → Decoder → Uplink order, test the chain, then encode decimal 13 with 8/4/2/1 switches and send a packet | Data pipelines, fault isolation, binary place values; restores lab instruments |
+| Xenoscience laboratory | Select reference/unknown slides, choose 10×/40×/100× magnification, adjust focus, record two sharp observations, run the spectrometer, and classify the evidence | Observation, calibration, comparison, and independent measurements; discovers fictional Aurorium (Ao) |
+| Observation bridge | Investigate the navigation chart, read the tactical briefing, and launch the sortie | Pattern recognition and planning; introduces all three Warden phases |
+| Prism frontier | Fight moving four-invader formations, use repairs/rapid fire, then defeat the Prism Warden | Aim, energy management, shield timing, and responding to telegraphs |
+
+Science framing: microscopy reveals structure rather than elemental identity. The game requires a separate composition scan, labels its spectral bins as simulated, and explicitly identifies Aurorium as fictional. The ship's fictional advanced scanner makes the provisional identification; this is not a real-world identification procedure.
+
+Both mini-games have three optional hints, specific feedback on mistakes, unlimited safe retries, and no timer. Completed jobs save immediately; an unfinished instrument setup lasts while the activity remains open and starts fresh after a browser reload.
+
+The discovery equips a resonance pulse on **Q** or the touch **Pulse** button. It opens the Warden's emitter shields for four seconds, clears hostile shots within 100 logical pixels, and recharges in six seconds. It works independently of defensive shield energy.
+
+The Warden has 140 core hull compared with Scrap Maw's 80, two six-hit side emitters, faster projectiles, and three phases:
+
+1. Core protected: pulse to expose side emitters, aim at each, and destroy both. Each destroyed emitter drops a repair pickup.
+2. Core exposed: damage the central core while dodging five-shot aimed fans.
+3. At half core hull: seven-shot aimed fans accelerate, and a 68-pixel beam lane locks onto the player's position every 4.6 seconds. A labeled 1.4-second charge precedes a 0.45-second beam. Move out of the lane or shield the impact.
+
+Reaching the Warden saves a Level 2 boss checkpoint. Retries restore full hull/shield, intact emitters, and a ready pulse. Victory earns the story rank Lieutenant; replay preserves all research and completed objectives. Scores remain local and do not mint wallet rewards.
+
+Exploration now spans **six connected rooms**. Five optional field notes can be collected from the crew time capsule, reactor loop, altered manifest, hydroponic garden, and navigation chart. The map describes the connected decks and current position; the notebook records each learned skill and the element discovery. Finding all notes earns the local Aurora explorer journal marker. No optional note blocks the story.
+
+Save migration: campaign schema v2 retains the existing `space-cadet:v1:<player>` storage key so v1 saves load automatically. First Launch flags, position, score, and checkpoint carry forward. New chapter prerequisites are normalized in order, chapter checkpoints and best scores are separate, and note IDs are filtered and deduplicated. Clearing browser storage still removes this local campaign.
+
+Validation covers save migration, research gating, room entrances/station positions, puzzle errors and completion, observation prerequisites, unique notes, pulse windows/cooldowns, emitter/core protection, beam timing and avoidance, mission completion, and retries. The existing Level 1 and input lifecycle tests remain in place.
 
 ## The adventure
 
