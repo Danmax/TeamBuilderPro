@@ -168,9 +168,14 @@ TEAM_BUILDER_DOMAIN_MANAGERS.RoomManager = {
     return normalizeRoom(safeParseJson(response.value));
   },
 
-  async loadRoom(code, accessToken = '') {
-    const result = await Storage.get(`room:${code}`, true, accessToken);
-    return result ? normalizeRoom(safeParseJson(result.value)) : null;
+  async loadRoom(code, accessToken = '', strict = false) {
+    try {
+      const result = await Storage.get(`room:${code}`, true, accessToken);
+      return result ? normalizeRoom(safeParseJson(result.value)) : null;
+    } catch (error) {
+      if (strict) throw error;
+      return null;
+    }
   },
 
   async updateRoom(code, room, accessToken = '') {

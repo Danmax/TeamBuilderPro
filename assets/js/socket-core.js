@@ -10,7 +10,7 @@ TEAM_BUILDER_SOCKET_CORE.socketEmitAck = function socketEmitAck(eventName, paylo
     socketClient.emit(eventName, payload, response => {
       clearTimeout(timeout);
       if (!response || response.ok === false) {
-        reject(new Error(response?.error || `Socket ${eventName} failed`));
+        reject(Object.assign(new Error(response?.error || `Socket ${eventName} failed`), { code: response?.code }));
         return;
       }
       resolve(response);
@@ -55,16 +55,11 @@ TEAM_BUILDER_SOCKET_CORE.getSocketClient = async function getSocketClient() {
       timeout: 10000
     });
     socketClient.on('connect', () => {
-      if (APP.roomCode) {
-        socketRoomKey = `room:${APP.roomCode}`;
-        const authToken = getRoomAccessTokenForKey(socketRoomKey, APP.roomAccessToken || '');
-        socketClient.emit('room:subscribe', authToken ? { key: socketRoomKey, authToken } : { key: socketRoomKey });
-        roomRealtimeEnabled = true;
-        void syncVoiceFeatureState();
-      }
+      if (APP.roomCode) void subscribeToCurrentRoom();
     });
     socketClient.on('disconnect', () => {
       roomRealtimeEnabled = false;
+      APP.connectionStatus = 'reconnecting';
       APP.voice.connected = false;
       APP.voice.joining = false;
       APP.voice.isTransmitting = false;
@@ -82,12 +77,14 @@ TEAM_BUILDER_SOCKET_CORE.getSocketClient = async function getSocketClient() {
       if (!key || key !== socketRoomKey || !APP.roomCode) return;
       const room = normalizeRoom(safeParseJson(value));
       if (!room) {
-        exitUnavailableRoom('This room has been removed.');
+        exitUnavailableRoom(payload.reason === 'access_changed' ? 'This room is now private. Use a valid invite link to rejoin.' : 'This room has been removed.');
         return;
       }
+      if (APP.room?.code === room.code && Number(room.revision) < Number(APP.room.revision || 0)) return;
       APP.room = room;
       void maybeClaimSpinWheelWinnerXp();
       roomRealtimeEnabled = true;
+      APP.connectionStatus = 'connected';
       void syncVoiceFeatureState();
       render();
     });
@@ -103,4 +100,33 @@ TEAM_BUILDER_SOCKET_CORE.getSocketClient = async function getSocketClient() {
     voiceClientBound = true;
   }
   return socketClient;
+};
+
+TEAM_BUILDER_SOCKET_CORE.subscribeToCurrentRoom = async function subscribeToCurrentRoom() {
+  const code = APP.roomCode;
+  if (!code || !socketClient?.connected) return false;
+  const key = `room:${code}`;
+  socketRoomKey = key;
+  roomRealtimeEnabled = false;
+  APP.connectionStatus = 'reconnecting';
+  try {
+    const response = await socketEmitAck('room:subscribe', {
+      key,
+      authToken: getRoomAccessTokenForKey(key, APP.roomAccessToken || ''),
+      ...getSharedActorPayload(key)
+    }, 5000);
+    if (APP.roomCode !== code || socketRoomKey !== key || !socketClient.connected) return false;
+    const room = normalizeRoom(safeParseJson(response.value));
+    if (!room) { exitUnavailableRoom('This room has been removed.'); return false; }
+    if (!APP.room || Number(room.revision) >= Number(APP.room.revision || 0)) APP.room = room;
+    roomRealtimeEnabled = true;
+    APP.connectionStatus = 'connected';
+    roomMissingPollCount = 0;
+    void syncVoiceFeatureState();
+    render();
+    return true;
+  } catch (error) {
+    if (APP.roomCode === code && error.code === 'ROOM_UNAVAILABLE') exitUnavailableRoom('This room is unavailable or access has changed.');
+    return false;
+  }
 };

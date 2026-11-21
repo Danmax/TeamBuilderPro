@@ -7,7 +7,7 @@ on:
     branches: [main, dev]
 
 jobs:
-  syntax-check:
+  checks:
     runs-on: ubuntu-latest
 
     steps:
@@ -18,16 +18,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
 
-      - name: Validate server syntax
-        run: node --check server.js
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Validate index.html script syntax
-        run: |
-          awk '/<script>/{flag=1;next}/<\/script>/{flag=0}flag' index.html > /tmp/index.js
-          node --check /tmp/index.js
-
-      - name: Validate player-hub-v1 script syntax
-        run: |
-          awk '/<script>/{flag=1;next}/<\/script>/{flag=0}flag' "player-hub-v1 (2).html" > /tmp/player-hub.js
-          node --check /tmp/player-hub.js
+      - name: Validate server, browser scripts, and behavior
+        run: npm run check

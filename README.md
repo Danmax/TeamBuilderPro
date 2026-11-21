@@ -34,6 +34,16 @@ The app runs locally with Socket.IO and JSON persistence by default. Runtime fil
   - `Slides Studio` for native in-app slide creation with templates, gradients, solid backgrounds, images, CTA links, and source links.
 - Admin Console tabs for overview, feature flags, content prompt studio, and feedback review.
 
+## Session recovery and multiplayer safeguards
+
+Reconnects request a fresh authenticated room snapshot. Temporary connection failures keep the saved session so it can reconnect; confirmed removal or changed access returns the user to the dashboard. Hosting follows the participant ID when a display name changes. If the host disconnects for 30 seconds, hosting transfers to the first connected participant. Reconnecting within that grace period keeps the current host. `HOST_RECONNECT_GRACE_MS` can adjust this window (minimum 1 second).
+
+Lightning Trivia and Trivia Battle submit individual authenticated answers. The server merges simultaneous submissions, timestamps answers, enforces answer locks and Lightning's deadline, and calculates scores. Each match snapshots its question pack. Battleship validates fleet placement, readiness, turns, and hit results on the server, including computer turns. Its fleets and match identity survive a server restart.
+
+Room snapshots reveal Battleship ship coordinates only to their captain until the match ends. Spectators and hosts cannot inspect an opponent fleet. Family Face-Off participants receive answer text and points as answers are revealed; the authenticated host retains the full judging board. Guest room views omit session survey and trivia packs. Built-in sample banks and globally published collections are public content, so these safeguards do not make those published answers secret. Other older activities still need migration from client-authored room state to dedicated server actions.
+
+Container builds exclude local environment and credential files; provide secrets at runtime. Live rooms and private metadata still require persistent storage at `DATA_DIR`. Run a single server instance: room state and wallet mutation queues are process-local. CI installs locked dependencies and runs `npm run check`, including browser-script syntax checks and integration tests.
+
 ## Activity Library
 
 - Lightning Trivia

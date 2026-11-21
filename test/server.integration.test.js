@@ -1181,3 +1181,182 @@ test('shared card bankrolls carry winnings and top-ups across games, lobby visit
   assert.equal(first.ok,true,first.error); assert.equal(duplicate.ok,true,duplicate.error);
   assert.equal(JSON.parse(duplicate.value).activityState.players.find(p=>p.id===guest.actorPlayerId).stack,expected.get(guest.actorPlayerId)+500);
 });
+
+async function reviewSession(t, activity, activityState = {}, env = {}) {
+  const server = await startTestServer(t, { env });
+  const key = 'room:FIX123';
+  const clients = await Promise.all(['Host', 'Guest', 'Watcher'].map(async (name, index) => {
+    const socket = io(`http://127.0.0.1:${server.port}`, { transports: ['websocket'], forceNew: true });
+    t.after(() => socket.close());
+    await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); });
+    const auth = { key, actorPlayerId: `person-${index}`, actorToken: `${name}_`.padEnd(64, 'x'), actorPlayerName: name };
+    return { socket, auth, name, send: (event, extra = {}) => emitAck(socket, event, { ...auth, ...extra }) };
+  }));
+  const [host, guest, watcher] = clients;
+  const initial = { code: 'FIX123', host: 'Host', participants: [{ id: host.auth.actorPlayerId, name: 'Host' }], currentActivity: activity,
+    activityState, hostSettings: {}, access: {}, created: Date.now(), lastUpdate: Date.now() };
+  const created = await host.send('shared:set', { value: JSON.stringify(initial) });
+  assert.equal(created.ok, true, created.error);
+  for (const client of [guest, watcher]) {
+    const joined = await client.send('room:join', { playerId: client.auth.actorPlayerId, playerName: client.name });
+    assert.equal(joined.ok, true, joined.error);
+  }
+  for (const client of clients) assert.equal((await client.send('room:subscribe')).ok, true);
+  const load = async (client = host) => JSON.parse((await client.send('shared:get')).value);
+  return { ...server, clients, host, guest, watcher, key, load };
+}
+
+test('review: simultaneous trivia answers merge, scoring is authoritative and stale rounds cannot submit', async t => {
+  const questions = [
+    { q: 'First?', opts: ['A', 'B', 'C', 'D'], ans: 1, tip: 'private explanation' },
+    { q: 'Second?', opts: ['E', 'F', 'G', 'H'], ans: 2 }
+  ];
+  const { host, guest, watcher, load } = await reviewSession(t, 'lightning-trivia', { questions });
+  let room = await load();
+  const round = { gameId: room.activityState.id, currentQ: 0 };
+  const privateView = await load(guest);
+  assert.equal(privateView.activityState.questions[0].ans, undefined);
+  assert.equal(privateView.activityState.questions[0].tip, undefined);
+  const forged = await guest.send('shared:set', { value: JSON.stringify({ ...privateView, activityState: { ...privateView.activityState, revealed: true, scores: { Guest: 999999 }, answers: { Host: 1 } } }) });
+  assert.equal(forged.ok, false);
+  const answers = await Promise.all([guest, watcher].map(client => client.send('trivia:action', { ...round, action: 'answer', option: 1, answerTime: -500, playerName: 'Host' })));
+  assert.ok(answers.every(result => result.ok));
+  room = await load();
+  assert.deepEqual(room.activityState.answers, { Guest: 1, Watcher: 1 });
+  assert.equal((await guest.send('trivia:action', { ...round, action: 'reveal' })).ok, false);
+  room = JSON.parse((await host.send('trivia:action', { ...round, action: 'reveal' })).value);
+  assert.ok(room.activityState.scores.Guest >= 1000 && room.activityState.scores.Guest <= 2000);
+  const score = room.activityState.scores.Guest;
+  const replay = await host.send('trivia:action', { ...round, action: 'reveal' });
+  assert.equal(JSON.parse(replay.value).activityState.scores.Guest, score);
+  const revealed = await load(guest);
+  assert.equal(revealed.activityState.questions[0].ans, 1);
+  assert.equal(revealed.activityState.questions[1].ans, undefined);
+  assert.equal((await host.send('trivia:action', { ...round, action: 'next' })).ok, true);
+  assert.equal((await guest.send('trivia:action', { ...round, action: 'answer', option: 1 })).ok, false);
+  const subscribed = await guest.send('room:subscribe');
+  assert.equal(JSON.parse(subscribed.value).activityState.currentQ, 1);
+});
+
+test('review: survey secrets stay out of guest reads, acknowledgements and live broadcasts', async t => {
+  const questions = [{ prompt: 'Private prompt', answers: [{ text: 'Secret answer alpha', points: 60, aliases: ['private alias'] }, { text: 'Secret answer beta', points: 40 }] }];
+  const { host, guest, watcher, load, key, port } = await reviewSession(t, 'survey-clash', { questions });
+  const game = (await load()).activityState;
+  const guestRoom = await load(guest);
+  assert.equal(JSON.stringify(guestRoom).includes('Secret answer'), false);
+  assert.equal(JSON.stringify(guestRoom).includes('private alias'), false);
+  const anonymous = io(`http://127.0.0.1:${port}`, { transports: ['websocket'], forceNew: true });
+  t.after(() => anonymous.close());
+  await new Promise((resolve, reject) => { anonymous.once('connect', resolve); anonymous.once('connect_error', reject); });
+  const anonymousView = await emitAck(anonymous, 'room:subscribe', key);
+  assert.equal(JSON.stringify(anonymousView).includes('Secret answer'), false);
+  const update = new Promise(resolve => guest.socket.once('shared:update', resolve));
+  const named = await host.send('family-face-off:action', { action: 'names', gameId: game.id, roundIndex: 0, version: game.version, names: ['A', 'B'] });
+  assert.equal(named.ok, true);
+  assert.equal(JSON.stringify(await update).includes('Secret answer'), false);
+  const picked = await watcher.send('family-face-off:action', { action: 'team', gameId: game.id, roundIndex: 0, version: JSON.parse(named.value).activityState.version, team: 1 });
+  assert.equal(picked.ok, true);
+  assert.equal(JSON.stringify(picked).includes('Secret answer'), false);
+});
+
+test('review: Battleship validates fleets and turns and never shares an opponent fleet', async t => {
+  // Start with two captains, then add the spectator.
+  const { host, guest, watcher, load } = await reviewSession(t, null);
+  let room = await load();
+  const started = await host.send('shared:set', { value: JSON.stringify({ ...room, currentActivity: 'battleship', activityState: {} }) });
+  assert.equal(started.ok, true, started.error);
+  const gameId = JSON.parse(started.value).activityState.id;
+  const play = (client, action, extra = {}) => client.send('battleship:action', { gameId, action, ...extra });
+  assert.equal((await play(guest, 'place', { shipId: 'carrier', row: -1, col: 0, horizontal: true })).ok, false);
+  assert.equal((await play(guest, 'ready', { ready: true })).ok, false);
+  assert.equal((await play(watcher, 'randomize')).ok, false);
+  const deployed = await Promise.all([host, guest].map(client => play(client, 'randomize', { ready: true })));
+  assert.ok(deployed.every(result => result.ok));
+  const ownGuest = await load(guest);
+  assert.equal(ownGuest.activityState.phase, 'battle');
+  assert.equal(ownGuest.activityState.boards.Host.ships.every(ship => ship.cells.length === 0 && ship.row === -1), true);
+  const ownHost = await load();
+  assert.equal(ownHost.activityState.boards.Guest.ships.every(ship => !ship.cells.length), true);
+  const observer = await load(watcher);
+  assert.equal(Object.values(observer.activityState.boards).every(board => board.ships.every(ship => !ship.cells.length)), true);
+  const hostControls = await host.send('shared:set', { value: JSON.stringify({ ...ownHost, hostSettings: { ...ownHost.hostSettings, voice: { enabled: false } } }) });
+  assert.equal(hostControls.ok, true, 'host controls accept a redacted opponent fleet without replacing it');
+  const target = ownGuest.activityState.boards.Guest.ships[0].cells[0];
+  assert.equal((await play(guest, 'attack', target)).ok, false);
+  const shot = await play(host, 'attack', { ...target, result: 'miss', winner: 'Host' });
+  assert.equal(shot.ok, true, shot.error);
+  assert.equal(JSON.parse(shot.value).activityState.lastShot.result, 'hit');
+  assert.equal((await play(host, 'place', { shipId: 'carrier', row: 0, col: 0, horizontal: true })).ok, false);
+  const forged = await guest.send('shared:set', { value: JSON.stringify({ ...ownGuest, activityState: { ...ownGuest.activityState, winner: 'Guest', phase: 'finished' } }) });
+  assert.equal(forged.ok, false);
+});
+
+test('review: host reconnect renames preserve authority and abandoned hosts transfer after a grace period', async t => {
+  const { host, guest, load } = await reviewSession(t, null, {}, { HOST_RECONNECT_GRACE_MS: '1000' });
+  const rename = await host.send('room:join', { playerId: host.auth.actorPlayerId, playerName: 'Renamed host' });
+  assert.equal(rename.ok, true);
+  assert.equal(JSON.parse(rename.value).host, 'Renamed host');
+  assert.equal(JSON.parse(rename.value).hostPlayerId, host.auth.actorPlayerId);
+  let room = await load();
+  const settings = await host.send('shared:set', { value: JSON.stringify({ ...room, maxParticipants: 12 }) });
+  assert.equal(settings.ok, true, settings.error);
+  host.socket.disconnect();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  host.socket.connect();
+  await new Promise(resolve => host.socket.once('connect', resolve));
+  assert.equal((await host.send('room:subscribe')).ok, true);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal((await load()).hostPlayerId, host.auth.actorPlayerId, 'reconnecting during the grace period keeps hosting');
+  host.socket.disconnect();
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  room = await load(guest);
+  assert.equal(room.host, 'Guest');
+  assert.equal(room.hostPlayerId, guest.auth.actorPlayerId);
+  const updated = await guest.send('shared:set', { value: JSON.stringify({ ...room, maxParticipants: 14 }) });
+  assert.equal(updated.ok, true, updated.error);
+});
+
+test('review: private Battleship fleets recover after restart without exposing opposing coordinates', async t => {
+  const session = await reviewSession(t, null);
+  const { host, guest, load, key, dataDir, child } = session;
+  let room = await load();
+  const started = await host.send('shared:set', { value: JSON.stringify({ ...room, currentActivity: 'battleship', activityState: {} }) });
+  assert.equal(started.ok, true);
+  const gameId = JSON.parse(started.value).activityState.id;
+  for (const client of [host, guest]) {
+    const result = await client.send('battleship:action', { gameId, action: 'randomize', ready: true });
+    assert.equal(result.ok, true, result.error);
+  }
+  const guestFleet = (await load(guest)).activityState.boards.Guest.ships;
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  child.kill('SIGTERM'); await exited;
+  for (const client of session.clients) client.socket.close();
+  for (const name of ['shared-state.json', 'room-meta.json']) assert.equal(fs.statSync(path.join(dataDir, name)).mode & 0o777, 0o600);
+  const recovered = await startTestServer(t, { dataDir });
+  const socket = io(`http://127.0.0.1:${recovered.port}`, { transports: ['websocket'], forceNew: true });
+  t.after(() => socket.close());
+  await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject); });
+  room = JSON.parse((await emitAck(socket, 'shared:get', { ...guest.auth, key })).value);
+  assert.equal(room.activityState.id, gameId);
+  assert.deepEqual(room.activityState.boards.Guest.ships, guestFleet);
+  assert.ok(room.activityState.boards.Host.ships.every(ship => ship.cells.length === 0));
+  const target = guestFleet[0].cells[0];
+  const shot = await emitAck(socket, 'battleship:action', { ...host.auth, gameId, action: 'attack', ...target });
+  assert.equal(shot.ok, true, shot.error);
+  assert.equal(JSON.parse(shot.value).activityState.lastShot.result, 'hit');
+});
+
+test('review: switching a public room to private removes subscribers without the room credential', async t => {
+  const { host, guest, load } = await reviewSession(t, null);
+  const room = await load();
+  const update = new Promise(resolve => guest.socket.once('shared:update', resolve));
+  const result = await host.send('shared:set', { authToken: 'private_room_credential_1234567890', value: JSON.stringify({
+    ...room, access: { privateSession: true }, hostSettings: { privateSession: true }
+  }) });
+  assert.equal(result.ok, true, result.error);
+  assert.equal((await update).value, null);
+  const rejected = await guest.send('room:subscribe');
+  assert.equal(rejected.code, 'ROOM_UNAVAILABLE');
+  const accepted = await guest.send('room:subscribe', { authToken: 'private_room_credential_1234567890' });
+  assert.equal(accepted.ok, true);
+});

@@ -45,11 +45,7 @@ TEAM_BUILDER_ROOM_SESSION_CORE.startRoomRealtime = async function startRoomRealt
 
   const socket = await getSocketClient();
   if (socket && socket.connected) {
-    socketRoomKey = sharedKey;
-    const authToken = getRoomAccessTokenForKey(sharedKey, APP.roomAccessToken || '');
-    socket.emit('room:subscribe', authToken ? { key: sharedKey, authToken } : { key: sharedKey });
-    roomRealtimeEnabled = true;
-    return true;
+    return subscribeToCurrentRoom();
   }
 
   const client = await getSupabaseClient();
@@ -121,7 +117,9 @@ TEAM_BUILDER_ROOM_SESSION_CORE.restoreActiveSession = async function restoreActi
   }
 
   const accessToken = snapshot.accessToken || getStoredRoomAccessToken(snapshot.roomCode);
-  const room = await RoomManager.loadRoom(snapshot.roomCode, accessToken);
+  let room;
+  try { room = await RoomManager.loadRoom(snapshot.roomCode, accessToken, true); }
+  catch (_) { return false; } // Keep the saved session during a temporary outage.
   if (!room) {
     clearActiveSessionSnapshot();
     return false;
@@ -286,10 +284,18 @@ TEAM_BUILDER_ROOM_SESSION_CORE.leaveSession = async function leaveSession() {
 TEAM_BUILDER_ROOM_SESSION_CORE.startRoomSync = function startRoomSync() {
   if (syncInterval) clearInterval(syncInterval);
   startRoomRealtime();
+  let polling = false;
   syncInterval = setInterval(async () => {
     if (!APP.roomCode) return;
     if (!roomRealtimeEnabled) {
-      const room = await RoomManager.loadRoom(APP.roomCode, APP.roomAccessToken || '');
+      if (polling) return;
+      const code = APP.roomCode;
+      let room;
+      polling = true;
+      try { room = await RoomManager.loadRoom(code, APP.roomAccessToken || '', true); }
+      catch (_) { return; }
+      finally { polling = false; }
+      if (APP.roomCode !== code) return;
       if (!room) {
         roomMissingPollCount += 1;
         if (roomMissingPollCount >= 3) {

@@ -1,4 +1,8 @@
 const path = require('path');
+const { roomView } = require('./lib/room-views');
+const Battleship = require('./lib/battleship');
+const Trivia = require('./lib/trivia');
+const DefaultContent = require('./assets/js/static-data');
 const fs = require('fs');
 const crypto = require('crypto');
 const Character = require('./assets/js/character-core');
@@ -462,7 +466,8 @@ function persistStateToDisk() {
     }
     const snapshot = Object.fromEntries(state.entries());
     const tempFile = `${DATA_FILE}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(snapshot, null, 2), 'utf8');
+    fs.writeFileSync(tempFile, JSON.stringify(snapshot, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.chmodSync(tempFile, 0o600);
     fs.renameSync(tempFile, DATA_FILE);
   } catch (error) {
     // eslint-disable-next-line no-console
@@ -476,7 +481,8 @@ function persistFeedbackStateToDisk({ required = false } = {}) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     const tempFile = `${FEEDBACK_FILE}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(feedbackState, null, 2), 'utf8');
+    fs.writeFileSync(tempFile, JSON.stringify(feedbackState, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.chmodSync(tempFile, 0o600);
     fs.renameSync(tempFile, FEEDBACK_FILE);
   } catch (error) {
     // eslint-disable-next-line no-console
@@ -502,7 +508,8 @@ function persistRoomMetaToDisk() {
       }
     ]));
     const tempFile = `${ROOM_META_FILE}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(snapshot, null, 2), 'utf8');
+    fs.writeFileSync(tempFile, JSON.stringify(snapshot, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.chmodSync(tempFile, 0o600);
     fs.renameSync(tempFile, ROOM_META_FILE);
   } catch (error) {
     // eslint-disable-next-line no-console
@@ -895,7 +902,7 @@ function getAdminRoomSummary(key, room, now = Date.now()) {
     participants: participants.map(participant => ({
       id: String(participant.id || '').trim().slice(0, 64),
       name: String(participant.name || '').trim().slice(0, 32),
-      isHost: participant.name === room.host
+      isHost: getParticipantStableId(participant) === getHostPlayerId(room)
     })),
     currentActivity,
     privateSession: room?.access?.privateSession === true || room?.hostSettings?.privateSession === true,
@@ -971,6 +978,7 @@ function listCommunityRooms() {
 }
 
 function deleteRoomState(key) {
+  clearTimeout(hostRecoveryTimers.get(key)); hostRecoveryTimers.delete(key);
   const coinTable = cardTables.get(key);
   if (coinTable?.coinMode) void wallets.closeTable(key, coinTable.id).catch(() => console.error('Coin refund pending; escrow remains stored.'));
   clearFamilyFaceOffTimer(key);
@@ -1235,6 +1243,103 @@ function getRoomParticipant(room, playerId = '', playerName = '') {
   }) || null;
 }
 
+function getTriviaQuestions(room) {
+  const read = collections => (Array.isArray(collections) ? collections : []).flatMap(c => [...(c.activities?.['lightning-trivia'] || []), ...(c.activities?.['regular-trivia'] || [])]);
+  const scoped = read(room.contentCollections), global = read(feedbackState.collections);
+  return scoped.length ? scoped : global.length ? global : DefaultContent.TRIVIA_BANK;
+}
+
+function renameActivityParticipant(room, oldName, newName) {
+  if (oldName === newName) return;
+  const game = room.activityState;
+  if (!game) return;
+  if (Trivia.TYPES.includes(room.currentActivity)) {
+    for (const field of ['answers', 'answerTimes', 'scores', 'lastPoints']) {
+      if (game[field]) game[field] = Object.fromEntries(Object.entries(game[field]).map(([name, value]) => [name === oldName ? newName : name, value]));
+    }
+  }
+  if (room.currentActivity === 'battleship') {
+    game.players = game.players.map(name => name === oldName ? newName : name);
+    game.boards = Object.fromEntries(Object.entries(game.boards).map(([name, value]) => [name === oldName ? newName : name, value]));
+    if (game.turn === oldName) game.turn = newName;
+    if (game.winner === oldName) game.winner = newName;
+  }
+}
+
+function getHostPlayerId(room) {
+  return room?.hostPlayerId || getParticipantStableId(room?.participants?.find(p => p.name === room.host));
+}
+
+const hostRecoveryTimers = new Map();
+const HOST_RECONNECT_GRACE_MS = Math.max(1000, Number(process.env.HOST_RECONNECT_GRACE_MS) || 30000);
+function onlineRoomActors(key, room) {
+  const actors = new Map();
+  for (const id of io.sockets.adapter.rooms.get(key) || []) {
+    const client = io.sockets.sockets.get(id);
+    const actor = client?.connected && getRoomActor(key, client.data.roomActors?.[key], room);
+    if (actor) actors.set(actor.playerId, actor);
+  }
+  return actors;
+}
+function scheduleHostRecovery(key) {
+  const room = getRoomSnapshot(key);
+  if (!room || !getHostPlayerId(room)) return;
+  if (onlineRoomActors(key, room).has(getHostPlayerId(room))) {
+    clearTimeout(hostRecoveryTimers.get(key)); hostRecoveryTimers.delete(key); return;
+  }
+  if (hostRecoveryTimers.has(key)) return;
+  const timer = setTimeout(() => {
+    hostRecoveryTimers.delete(key);
+    queueRoomOperation(key, () => {
+      const current = getRoomSnapshot(key);
+      if (!current) return;
+      const online = onlineRoomActors(key, current);
+      if (online.has(getHostPlayerId(current))) return;
+      const replacement = current.participants.find(player => online.has(getParticipantStableId(player)));
+      if (!replacement) return;
+      current.hostPlayerId = getParticipantStableId(replacement); current.host = replacement.name;
+      current.participants.forEach(player => { player.isHost = getParticipantStableId(player) === current.hostPlayerId; });
+      publishGameRoom(key, current); emitVoiceState(key, current);
+    });
+  }, HOST_RECONNECT_GRACE_MS);
+  timer.unref(); hostRecoveryTimers.set(key, timer);
+}
+
+function rememberRoomAccess(socket, key, payload) {
+  const token = getRequestRoomToken(payload);
+  if (!isAuthorizedForRoom(key, token)) return;
+  socket.data.roomAccess ||= {};
+  if (token || !socket.data.roomAccess[key]) socket.data.roomAccess[key] = token;
+}
+
+function rememberRoomActor(socket, key, payload) {
+  const actor = getRoomActor(key, payload);
+  if (actor) {
+    socket.data.roomActors ||= {};
+    socket.data.roomActors[key] = { actorPlayerId: actor.playerId, actorToken: String(payload.actorToken) };
+  }
+  return actor;
+}
+
+function roomValueForSocket(key, socket) {
+  const room = getRoomSnapshot(key);
+  if (!room) return null;
+  const actor = getRoomActor(key, socket.data.roomActors?.[key], room);
+  return JSON.stringify(roomView(room, actor));
+}
+
+function emitRoomUpdate(key) {
+  for (const id of io.sockets.adapter.rooms.get(key) || []) {
+    const client = io.sockets.sockets.get(id);
+    if (!client) continue;
+    if (!isAuthorizedForRoom(key, client.data.roomAccess?.[key] || '')) {
+      client.emit('shared:update', { key, value: null, reason: 'access_changed' });
+      client.leave(key); continue;
+    }
+    client.emit('shared:update', { key, value: roomValueForSocket(key, client) });
+  }
+}
+
 function getRoomActor(key, payload, room = getRoomSnapshot(key), options = {}) {
   const playerId = String(payload?.actorPlayerId || payload?.playerId || '').trim().slice(0, 64);
   const actorToken = String(payload?.actorToken || '').trim();
@@ -1255,7 +1360,7 @@ function getRoomActor(key, payload, room = getRoomSnapshot(key), options = {}) {
   return {
     playerId,
     participant,
-    isHost: participant.name === room.host
+    isHost: getParticipantStableId(participant) === getHostPlayerId(room)
   };
 }
 
@@ -1272,6 +1377,7 @@ function isApprovedCommunityHost(userToken, playerName) {
 
 const HOST_CONTROLLED_ROOM_FIELDS = [
   'host',
+  'hostPlayerId',
   'participants',
   'hostSettings',
   'access',
@@ -1293,7 +1399,7 @@ const HOST_CONTROLLED_ROOM_FIELDS = [
 
 function participantCanApplyRoomUpdate(currentRoom, nextRoom, actorPlayerId) {
   if (!currentRoom || !nextRoom) return false;
-  if (['survey-clash', 'checkers', 'memory', 'chinese-checkers', 'spin-wheel', ...Object.keys(Cards.TYPES)].includes(currentRoom.currentActivity)
+  if (['survey-clash', 'battleship', ...Trivia.TYPES, 'connect-4', 'checkers', 'memory', 'chinese-checkers', 'spin-wheel', ...Object.keys(Cards.TYPES)].includes(currentRoom.currentActivity)
     && JSON.stringify(currentRoom.activityState) !== JSON.stringify(nextRoom.activityState)) return false;
   const fixedFieldsUnchanged = HOST_CONTROLLED_ROOM_FIELDS
     .filter(field => field !== 'participants')
@@ -1354,7 +1460,7 @@ function normalizeServerParticipant(rawParticipant, isHost = false) {
 function isRoomHostParticipant(room, playerId = '', playerName = '') {
   const participant = getRoomParticipant(room, playerId, playerName);
   if (!participant) return false;
-  return participant.name === room?.host;
+  return getParticipantStableId(participant) === getHostPlayerId(room);
 }
 
 function isVoiceParticipantAllowed(room, voiceState, playerId = '', playerName = '') {
@@ -1995,7 +2101,7 @@ function publishGameRoom(key, room) {
   const value = JSON.stringify(room);
   state.set(key, value);
   schedulePersist();
-  io.to(key).emit('shared:update', { key, value });
+  emitRoomUpdate(key);
   observeRewards(key, room);
   return value;
 }
@@ -2217,10 +2323,23 @@ function forgetCardViewer(socket) {
 io.on('connection', socket => {
   function onRealtime(event, handler) {
     socket.on(event, (...args) => {
-      const [payload, ack] = args;
+      const [payload, rawAck] = args;
+      const ack = typeof rawAck === 'function' ? response => {
+        const key = typeof payload === 'string' ? payload : payload?.key;
+        if (response?.ok && isRoomKey(key)) {
+          rememberRoomAccess(socket, key, payload);
+          rememberRoomActor(socket, key, payload);
+          if (typeof response.value === 'string') response = { ...response, value: roomValueForSocket(key, socket) };
+        }
+        rawAck(response);
+      } : rawAck;
       if (args.length > 2 || (ack !== undefined && typeof ack !== 'function')) return;
       const invoke = async () => {
-        try { await handler(payload, ack); }
+        try {
+          const key = typeof payload === 'string' ? payload : payload?.key;
+          if (isRoomKey(key)) rememberRoomAccess(socket, key, payload);
+          await handler(payload, ack);
+        }
         catch (_) {
           console.warn(`Rejected malformed realtime event: ${event}`);
           if (ack) ack({ ok: false, error: 'Invalid realtime request.' });
@@ -2280,6 +2399,9 @@ io.on('connection', socket => {
       || !safeTokenEqual(privateTable.actorHashes[playerId], cardActorHash(actorToken)))) {
       ack?.({ ok: false, error: 'This card seat belongs to another participant.' }); return;
     }
+    if (room.currentActivity === 'battleship' && room.activityState?.vsComputer && playerName === 'Computer Fleet') {
+      ack?.({ ok: false, error: 'That display name is reserved for the computer fleet.' }); return;
+    }
     const expectedToken = meta.actorTokens[playerId];
     if (expectedToken && !safeTokenEqual(expectedToken, actorToken)) {
       ack?.({ ok: false, error: 'Participant identity is already in use' }); return;
@@ -2306,6 +2428,9 @@ io.on('connection', socket => {
     }
     meta.actorTokens[playerId] = actorToken;
     if (existingById) {
+      room.hostPlayerId = getHostPlayerId(room);
+      if (room.hostPlayerId === playerId) room.host = playerName;
+      renameActivityParticipant(room, existingById.name, playerName);
       existingById.name = playerName;
       existingById.avatar = playerAvatar;
       if (Object.hasOwn(payload, 'playerCharacter')) existingById.character = normalizeCharacter(payload.playerCharacter);
@@ -2316,8 +2441,9 @@ io.on('connection', socket => {
     state.set(key, JSON.stringify(room));
     schedulePersist();
     scheduleRoomMetaPersist();
+    rememberRoomActor(socket, key, { actorPlayerId: playerId, actorToken });
     socket.join(key);
-    io.to(key).emit('shared:update', { key, value: state.get(key) });
+    emitRoomUpdate(key);
     ack?.({ ok: true, value: state.get(key) });
   });
 
@@ -2362,10 +2488,12 @@ io.on('connection', socket => {
     if (meta?.actorTokens && !cardTables.get(key)?.players.some(p => p.id === actor.playerId)) delete meta.actorTokens[actor.playerId];
     if (!room.participants.length) {
       room.host = '';
+      room.hostPlayerId = '';
       room.currentActivity = null;
       room.activityState = {};
     } else if (actor.isHost) {
       room.host = room.participants[0].name;
+      room.hostPlayerId = getParticipantStableId(room.participants[0]);
     }
     room.participants = room.participants.map(participant => normalizeServerParticipant(
       participant,
@@ -2398,15 +2526,19 @@ io.on('connection', socket => {
     schedulePersist();
     scheduleRoomMetaPersist();
     socket.leave(key);
-    io.to(key).emit('shared:update', { key, value: state.get(key) });
+    emitRoomUpdate(key);
     ack?.({ ok: true });
   });
 
-  onRealtime('room:subscribe', payload => {
+  onRealtime('room:subscribe', (payload, ack) => {
     const key = typeof payload === 'string' ? payload : payload?.key;
-    const authToken = getRequestRoomToken(payload);
-    if (!isRoomKey(key) || !isAuthorizedForRoom(key, authToken)) return;
+    if (!isRoomKey(key) || !isAuthorizedForRoom(key, getRequestRoomToken(payload))) {
+      ack?.({ ok: false, code: 'ROOM_UNAVAILABLE', error: 'Room unavailable or access denied.' }); return;
+    }
+    rememberRoomActor(socket, key, payload);
     socket.join(key);
+    scheduleHostRecovery(key);
+    ack?.({ ok: true, value: state.get(key) });
   });
 
   onRealtime('room:unsubscribe', payload => {
@@ -2416,6 +2548,9 @@ io.on('connection', socket => {
       removeSocketFromVoiceRoom(socket);
     }
     socket.leave(key);
+    if (socket.data.roomActors) delete socket.data.roomActors[key];
+    if (socket.data.roomAccess) delete socket.data.roomAccess[key];
+    scheduleHostRecovery(key);
   });
 
   onRealtime('wallet:open', async (payload, ack) => {
@@ -2651,7 +2786,7 @@ io.on('connection', socket => {
       room.revision = (Number(room.revision) || 0) + 1;
       const value = JSON.stringify(room);
       state.set(key, value); schedulePersist();
-      io.to(key).emit('shared:update', { key, value });
+      emitRoomUpdate(key);
       observeRewards(key, room);
       ack?.({ ok: true, value });
     } catch (error) { ack?.({ ok: false, error: error.message }); }
@@ -2707,9 +2842,31 @@ io.on('connection', socket => {
       const value = JSON.stringify(room);
       state.set(key, value);
       schedulePersist();
-      io.to(key).emit('shared:update', { key, value });
+      emitRoomUpdate(key);
       observeRewards(key, room);
       ack?.({ ok: true, value });
+    } catch (error) { ack?.({ ok: false, error: error.message }); }
+  });
+
+  onRealtime('trivia:action', (payload, ack) => {
+    const key = payload?.key;
+    if (!isRoomKey(key) || !isAuthorizedForRoom(key, getRequestRoomToken(payload))) return ack?.({ ok: false, error: 'Room access denied.' });
+    const room = getRoomSnapshot(key), actor = getRoomActor(key, payload, room);
+    if (!actor || !Trivia.TYPES.includes(room?.currentActivity)) return ack?.({ ok: false, error: 'Join the trivia session first.' });
+    try {
+      room.activityState = Trivia.action(room, actor, payload.action, payload, feedbackState.config.preferences);
+      ack?.({ ok: true, value: publishGameRoom(key, room) });
+    } catch (error) { ack?.({ ok: false, error: error.message }); }
+  });
+
+  onRealtime('battleship:action', (payload, ack) => {
+    const key = payload?.key;
+    if (!isRoomKey(key) || !isAuthorizedForRoom(key, getRequestRoomToken(payload))) return ack?.({ ok: false, error: 'Room access denied.' });
+    const room = getRoomSnapshot(key), actor = getRoomActor(key, payload, room);
+    if (!actor || room?.currentActivity !== 'battleship') return ack?.({ ok: false, error: 'Join this match first.' });
+    try {
+      room.activityState = Battleship.action(room.activityState, actor, payload.action, payload, room.participants);
+      ack?.({ ok: true, value: publishGameRoom(key, room) });
     } catch (error) { ack?.({ ok: false, error: error.message }); }
   });
 
@@ -2721,7 +2878,7 @@ io.on('connection', socket => {
       return;
     }
     if (!isAuthorizedForRoom(key, authToken)) {
-      ack?.({ ok: false, error: 'Unauthorized room access' });
+      ack?.({ ok: false, code: 'ROOM_UNAVAILABLE', error: 'Unauthorized room access' });
       return;
     }
     const value = state.get(key) || null;
@@ -2780,6 +2937,7 @@ io.on('connection', socket => {
         ack?.({ ok: false, error: 'Approved community-host access is required' });
         return;
       }
+      nextRoom.hostPlayerId = actorPlayerId;
       meta.actorTokens = { [actorPlayerId]: actorToken };
       nextRoom.revision = 1;
       scheduleRoomMetaPersist();
@@ -2796,10 +2954,15 @@ io.on('connection', socket => {
         ack?.({ ok: false, error: 'Participant authentication required' });
         return;
       }
-      if (!adminActor && !actor.isHost && !participantCanApplyRoomUpdate(existingRoom, nextRoom, actor.playerId)) {
+      if (!adminActor && !actor.isHost && !participantCanApplyRoomUpdate(roomView(existingRoom, actor), nextRoom, actor.playerId)) {
         ack?.({ ok: false, error: 'Only the host can change room controls' });
         return;
       }
+      if (['survey-clash', 'battleship', ...Trivia.TYPES].includes(existingRoom.currentActivity)
+        && JSON.stringify(nextRoom.activityState) === JSON.stringify(roomView(existingRoom, actor).activityState)) {
+        nextRoom.activityState = structuredClone(existingRoom.activityState);
+      }
+      if (!adminActor && !actor.isHost) nextRoom.contentCollections = existingRoom.contentCollections;
       const queuedFamilyFaceOff = nextRoom.queueActive === true && Number(nextRoom.queueIndex) > Number(existingRoom.queueIndex)
         && nextRoom.activityQueue?.[Number(nextRoom.queueIndex) - 1] === 'survey-clash';
       if (nextRoom.currentActivity === 'survey-clash' && (existingRoom.currentActivity !== 'survey-clash' || queuedFamilyFaceOff
@@ -2861,11 +3024,22 @@ io.on('connection', socket => {
       nextRoom.revision = Math.max(0, Number(existingRoom.revision) || 0) + 1;
     }
 
+    nextRoom.hostPlayerId = getParticipantStableId(nextRoom.participants?.find(p => p.name === nextRoom.host));
     nextRoom.participants = (Array.isArray(nextRoom.participants) ? nextRoom.participants : [])
       .map(participant => normalizeServerParticipant(participant, participant?.name === nextRoom.host))
       .filter(Boolean)
       .slice(0, 100);
 
+    if (Trivia.TYPES.includes(nextRoom.currentActivity) || nextRoom.currentActivity === 'battleship') {
+      const queued = nextRoom.queueActive === true && Number(nextRoom.queueIndex) > Number(existingRoom?.queueIndex);
+      const restarting = existingRoom && !nextRoom.activityState?.id && (nextRoom.activityState?.startTime !== existingRoom.activityState?.startTime || nextRoom.activityState?.startedAt !== existingRoom.activityState?.startedAt);
+      if (!existingRoom || existingRoom.currentActivity !== nextRoom.currentActivity || queued || restarting) {
+        try { nextRoom.activityState = nextRoom.currentActivity === 'battleship' ? Battleship.create(nextRoom.participants) : Trivia.create({ ...nextRoom.activityState, questions: nextRoom.activityState?.questions || getTriviaQuestions(nextRoom) }); }
+        catch (error) { if (!existingRoom) deleteRoomState(key); ack?.({ ok: false, error: error.message }); return; }
+      } else if (JSON.stringify(nextRoom.activityState) !== JSON.stringify(existingRoom.activityState)) {
+        ack?.({ ok: false, error: 'Use game actions to update this activity.' }); return;
+      }
+    }
     if (!existingRoom && nextRoom.currentActivity === 'survey-clash') {
       try { nextRoom.activityState = createFamilyFaceOffRound(nextRoom, nextRoom.activityState); }
       catch (error) { deleteRoomState(key); ack?.({ ok: false, error: error.message }); return; }
@@ -2920,7 +3094,7 @@ io.on('connection', socket => {
     scheduleSpinWheel(key, nextRoom.currentActivity === 'spin-wheel' ? nextRoom.activityState : null);
     scheduleChineseCheckersTurn(key, nextRoom.currentActivity === 'chinese-checkers' ? nextRoom.activityState : null);
     schedulePersist();
-    io.to(key).emit('shared:update', { key, value: state.get(key) });
+    emitRoomUpdate(key);
     emitVoiceState(key, safeParseJsonObject(strValue));
     ack?.({ ok: true, value: state.get(key) });
   });
@@ -3193,6 +3367,7 @@ io.on('connection', socket => {
   });
 
   socket.on('disconnect', () => {
+    for (const key of Object.keys(socket.data.roomActors || {})) scheduleHostRecovery(key);
     forgetCardViewer(socket);
     removeSocketFromVoiceRoom(socket);
   });
@@ -3203,6 +3378,12 @@ loadFeedbackStateFromDisk();
 loadRoomMetaFromDisk();
 for (const [key, value] of state) {
   const room = safeParseJsonObject(value);
+  if (room && (Trivia.TYPES.includes(room.currentActivity) || room.currentActivity === 'battleship') && !room.activityState?.id) {
+    room.activityState = { ...room.activityState, id: crypto.randomUUID() };
+    if (Trivia.TYPES.includes(room.currentActivity)) room.activityState.questions ||= getTriviaQuestions(room);
+    else room.activityState.version ||= 0;
+    state.set(key, JSON.stringify(room)); schedulePersist();
+  }
   if (room?.currentActivity === 'survey-clash') {
     if (!room.activityState?.id) {
       try {

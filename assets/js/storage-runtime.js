@@ -28,10 +28,10 @@ TEAM_BUILDER_STORAGE_RUNTIME.TeamBuilderStorage = {
         const authToken = getRoomAccessTokenForKey(key, accessToken);
         const socket = await getSocketClient();
         if (socket && (socket.connected || await waitForSocketConnection())) {
-          const response = await socketEmitAck('shared:get', authToken ? { key, authToken } : { key });
+          const response = await socketEmitAck('shared:get', { key, ...(authToken ? { authToken } : {}), ...getSharedActorPayload(key) });
           return response.value === null || response.value === undefined ? null : { value: response.value };
         }
-        return null;
+        throw new Error('Connection unavailable. Reconnecting…');
       }
       if (TEAM_BUILDER_STORAGE_RUNTIME.PermanentSettings?.allowed(key)) {
         const value = localStorage.getItem(key);
@@ -43,6 +43,7 @@ TEAM_BUILDER_STORAGE_RUNTIME.TeamBuilderStorage = {
       const value = localStorage.getItem(key);
       return value === null ? null : { value };
     } catch (e) {
+      if (shared && e.code !== 'ROOM_UNAVAILABLE') throw e;
       console.log('Storage get failed:', e.message);
       return null;
     }

@@ -34,6 +34,7 @@
 <script src="/assets/js/storage-api.js"></script>
 <script src="/assets/js/permanent-settings.js"></script>
 <script src="/assets/js/navigation-core.js"></script>
+<script src="/assets/js/form-drafts.js"></script>
 <script src="/assets/js/socket-core.js"></script>
 <script src="/assets/js/storage-runtime.js"></script>
 <script src="/assets/js/room-session-core.js"></script>
@@ -54,6 +55,7 @@
 <script src="/assets/js/activities/cosmos-bound.js"></script>
 <script src="/assets/js/activities/dj-booth.js"></script>
 <script src="/assets/js/activities/slides-studio.js"></script>
+<script src="/assets/js/games/battleship-core.js"></script>
 <script src="/assets/js/activities/battleship.js"></script>
 <script src="/assets/js/activities/bingo.js"></script>
 <script src="/assets/js/activities/backgammon.js"></script>
@@ -3520,6 +3522,7 @@ function createInitialActivityState(activityId, room = APP.room) {
       lastPoints: {},
       answerTimes: {},
       reactions: [],
+      questions: JSON.parse(JSON.stringify(TRIVIA_BANK)),
       questionOrder: buildShuffledQuestionOrder(TRIVIA_BANK.length),
       startTime: Date.now()
     };
@@ -3620,6 +3623,7 @@ function createInitialActivityState(activityId, room = APP.room) {
       scores: {},
       lastPoints: {},
       answerTimes: {},
+      questions: JSON.parse(JSON.stringify(TRIVIA_BANK)),
       questionOrder: buildShuffledQuestionOrder(TRIVIA_BANK.length),
       startTime: Date.now()
     };
@@ -4670,104 +4674,33 @@ async function restartUnoRound() {
   render();
 }
 
+async function triviaAction(action, fields = {}) {
+  if (!APP.roomCode || !['lightning-trivia', 'regular-trivia'].includes(APP.room?.currentActivity)) return;
+  const key = `room:${APP.roomCode}`, game = APP.room.activityState;
+  try {
+    const response = await socketEmitAck('trivia:action', { key, authToken: APP.roomAccessToken || '',
+      ...getSharedActorPayload(key), action, gameId: game.id, currentQ: game.currentQ, ...fields }, 5000);
+    const room = normalizeRoom(safeParseJson(response.value));
+    if (room?.code === APP.roomCode && Number(room.revision) >= Number(APP.room.revision || 0)) APP.room = room;
+    render();
+  } catch (error) { showError(error.message); }
+}
+
 // Lightning Trivia Functions
 async function submitAnswer(optionIndex) {
-  if (!APP.roomCode || APP.room?.currentActivity !== 'lightning-trivia' || APP.room?.activityState?.revealed) return;
-  const startTime = APP.room.activityState.startTime || Date.now();
-  const timeElapsed = (Date.now() - startTime) / 1000;
-
-  if (!APP.room.activityState.answers) APP.room.activityState.answers = {};
-  if (!APP.room.activityState.answerTimes) APP.room.activityState.answerTimes = {};
-  APP.room.activityState.answers[APP.player.name] = optionIndex;
-  APP.room.activityState.answerTimes[APP.player.name] = Math.min(timeElapsed, 20);
-  render();
-
-  const room = safeParseJson(JSON.stringify(APP.room));
-  if (!room || room.currentActivity !== 'lightning-trivia' || room.activityState?.revealed) return;
-  if (!room.activityState.answers) room.activityState.answers = {};
-  if (!room.activityState.answerTimes) room.activityState.answerTimes = {};
-  
-  room.activityState.answers[APP.player.name] = optionIndex;
-  room.activityState.answerTimes[APP.player.name] = Math.min(timeElapsed, 20);
-  
-  await RoomManager.updateRoom(APP.roomCode, room);
-  APP.room = room;
+  await triviaAction('answer', { option: optionIndex });
 }
 
 async function sendLightningReaction(emoji) {
-  if (!emoji || APP.room?.currentActivity !== 'lightning-trivia') return;
-  const reaction = {
-    emoji,
-    player: APP.player.name,
-    left: 18 + Math.round(Math.random() * 64),
-    drift: Math.round((Math.random() * 36) - 18),
-    ts: Date.now()
-  };
-
-  if (APP.room?.activityState) {
-    APP.room.activityState.reactions = Array.isArray(APP.room.activityState.reactions)
-      ? [...APP.room.activityState.reactions, reaction].slice(-25)
-      : [reaction];
-    render();
-  }
-
-  const room = await RoomManager.loadRoom(APP.roomCode);
-  if (!room || room.currentActivity !== 'lightning-trivia') return;
-
-  if (!room.activityState.reactions) room.activityState.reactions = [];
-  room.activityState.reactions.push(reaction);
-  room.activityState.reactions = room.activityState.reactions.slice(-25);
-
-  await RoomManager.updateRoom(APP.roomCode, room);
-  APP.room = room;
+  await triviaAction('reaction', { emoji });
 }
 
 async function revealAnswer() {
-  const room = await RoomManager.loadRoom(APP.roomCode);
-  if (!room || room.activityState?.revealed) return;
-  room.activityState.revealed = true;
-  const hostSettings = getRoomHostSettings(room);
-  
-  const currentQ = room.activityState.currentQ;
-  const questionIndex = room.activityState.questionOrder?.[currentQ] ?? currentQ;
-  const question = TRIVIA_BANK[questionIndex];
-  const answers = room.activityState.answers || {};
-  const answerTimes = room.activityState.answerTimes || {};
-  
-  if (!room.activityState.scores) room.activityState.scores = {};
-  if (!room.activityState.lastPoints) room.activityState.lastPoints = {};
-  
-  Object.entries(answers).forEach(([playerName, ans]) => {
-    room.activityState.lastPoints[playerName] = 0;
-    
-    if (ans === question.ans) {
-      let points = 1000;
-      if (hostSettings.dynamicScoring) {
-        const timeUsed = answerTimes[playerName] || 20;
-        const timeRemaining = Math.max(0, 20 - timeUsed);
-        const timeRemainingRatio = timeRemaining / 20;
-        points = Math.round(1000 + (1000 * timeRemainingRatio)); // 1000..2000
-      }
-      
-      room.activityState.scores[playerName] = (room.activityState.scores[playerName] || 0) + points;
-      room.activityState.lastPoints[playerName] = points;
-    }
-  });
-  
-  await RoomManager.updateRoom(APP.roomCode, room);
+  await triviaAction('reveal');
 }
 
 async function nextQuestion() {
-  lightningAutoRevealPending = false;
-  const room = await RoomManager.loadRoom(APP.roomCode);
-  room.activityState.currentQ++;
-  room.activityState.revealed = false;
-  room.activityState.answers = {};
-  room.activityState.answerTimes = {};
-  room.activityState.reactions = [];
-  room.activityState.startTime = Date.now();
-  
-  await RoomManager.updateRoom(APP.roomCode, room);
+  await triviaAction('next');
 }
 
 async function endActivity({ returnToSession = false } = {}) {
@@ -4867,62 +4800,15 @@ async function playAgain() {
 
 // Regular Trivia Functions
 async function submitRegularTriviaAnswer(optionIndex) {
-  const room = await RoomManager.loadRoom(APP.roomCode);
-  if (!room.activityState.answers) room.activityState.answers = {};
-  if (!room.activityState.answerTimes) room.activityState.answerTimes = {};
-  
-  const startTime = room.activityState.startTime || Date.now();
-  const timeElapsed = (Date.now() - startTime) / 1000;
-  
-  room.activityState.answers[APP.player.name] = optionIndex;
-  room.activityState.answerTimes[APP.player.name] = Math.min(timeElapsed, 20);
-  
-  await RoomManager.updateRoom(APP.roomCode, room);
+  await triviaAction('answer', { option: optionIndex });
 }
 
 async function revealRegularAnswer() {
-  const room = await RoomManager.loadRoom(APP.roomCode);
-  if (!room || room.activityState.revealed) return;
-  room.activityState.revealed = true;
-  const hostSettings = getRoomHostSettings(room);
-  
-  const currentQ = room.activityState.currentQ || 0;
-  const questionIndex = room.activityState.questionOrder?.[currentQ] ?? currentQ;
-  const question = TRIVIA_BANK[questionIndex];
-  const answers = room.activityState.answers || {};
-  const answerTimes = room.activityState.answerTimes || {};
-  if (!room.activityState.scores) room.activityState.scores = {};
-  if (!room.activityState.lastPoints) room.activityState.lastPoints = {};
-  
-  // Award time-based points for correct answers (continuous scoring).
-  Object.entries(answers).forEach(([playerName, answer]) => {
-    let points = 0;
-    if (answer === question?.ans) {
-      if (hostSettings.dynamicScoring) {
-        const timeUsed = Math.min(answerTimes[playerName] ?? 20, 20);
-        const timeRemainingRatio = Math.max(0, (20 - timeUsed) / 20);
-        points = Math.round(500 + (500 * timeRemainingRatio)); // 500..1000
-      } else {
-        points = 500;
-      }
-    }
-    room.activityState.lastPoints[playerName] = points;
-    room.activityState.scores[playerName] = (room.activityState.scores[playerName] || 0) + points;
-  });
-  
-  await RoomManager.updateRoom(APP.roomCode, room);
+  await triviaAction('reveal');
 }
 
 async function nextRegularTrivia() {
-  const room = await RoomManager.loadRoom(APP.roomCode);
-  room.activityState.currentQ++;
-  room.activityState.revealed = false;
-  room.activityState.answers = {};
-  room.activityState.answerTimes = {};
-  room.activityState.lastPoints = {};
-  room.activityState.startTime = Date.now();
-  
-  await RoomManager.updateRoom(APP.roomCode, room);
+  await triviaAction('next');
 }
 
 function getTeamJeopardyActiveClue(state) {
@@ -5596,21 +5482,11 @@ function render() {
   const welcomeName = APP.screen === 'welcome' ? document.getElementById('playerName') : null;
   if (welcomeName) draftPlayerName = welcomeName.value;
   const unoHandScroll = app.querySelector('.uno-hand-grid')?.scrollTop || 0;
-  // Skip re-render if user is typing in a form input (prevents mobile keyboard dismissal)
+  // Preserve drafts while allowing live state and errors to keep rendering.
   const activeEl = document.activeElement;
   const cardInput = window.TeamBuilderCardTables?.captureInput(activeEl);
-  const liveInput = cardInput || (['surveyClashGuessInput', 'activitySearch', 'spinWheelTitleInput', 'spinWheelOptionsInput', 'communitySearch'].includes(activeEl?.id)
-    ? { id: activeEl.id, value: activeEl.value, start: activeEl.selectionStart, end: activeEl.selectionEnd } : null);
-  const activeCosmosInput = getActiveCosmosBoundTextInput();
-  if (activeCosmosInput && APP.cosmosBoundUi?.allowImmediateRender !== true) {
-    return;
-  }
-  if (!liveInput && activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
-    const inputType = (activeEl.type || 'text').toLowerCase();
-    if (!['checkbox', 'radio', 'range', 'file', 'color', 'hidden', 'submit', 'reset', 'button', 'image'].includes(inputType)) {
-      return;
-    }
-  }
+  const formScope = JSON.stringify([APP.screen, APP.roomCode, APP.room?.currentActivity, APP.room?.activityState?.id, APP.room?.activityState?.currentQ, APP.room?.activityState?.roundIndex, APP.editingProfile, APP.showHostSettings]);
+  const formDraft = cardInput ? null : window.TeamBuilderFormDraft?.capture(app, activeEl, app.dataset.formScope);
   window.TeamBuilderWallet?.observe();
   TeamBuilderGameVictory.beginFrame();
   let html = '';
@@ -5651,23 +5527,18 @@ function render() {
     ` + html;
   }
 
+  if (APP.roomCode && APP.connectionStatus === 'reconnecting') html = '<div role="status" aria-live="polite" style="padding:10px;text-align:center;background:var(--surface-2);color:var(--text-mid);">Reconnecting to your session… Your place is saved.</div>' + html;
   html += renderFooter();
   
   window.SpaceCadet?.beforeRender();
   app.innerHTML = html;
+  if (app.dataset) app.dataset.formScope = formScope;
   fitUnoToViewport(unoHandScroll);
   TeamBuilderGameVictory.endFrame();
   if (APP.screen !== 'lobby' || APP.room?.currentActivity !== 'survey-clash') surveyClashFeedback.clear();
   if (APP.screen === 'admin' && APP.admin.authenticated) restoreAdminSettingsDraft();
   applyActivityFilters();
-  if (liveInput && !liveInput.cardInput) {
-    const replacement = document.getElementById(liveInput.id);
-    if (replacement) {
-      replacement.value = liveInput.value;
-      replacement.focus({ preventScroll: true });
-      if (Number.isInteger(liveInput.start) && Number.isInteger(liveInput.end)) replacement.setSelectionRange(liveInput.start, liveInput.end);
-    }
-  }
+  window.TeamBuilderFormDraft?.restore(app, formDraft, formScope);
   window.TeamBuilderCardTables?.restoreInput();
   restoreDjBoothPlayersAfterRender();
   updateVoiceMeterDom();
@@ -10498,7 +10369,8 @@ function renderRegularTrivia() {
   const state = APP.room.activityState || {};
   const currentQ = state.currentQ || 0;
   const questionIndex = state.questionOrder?.[currentQ] ?? currentQ;
-  const question = TRIVIA_BANK[questionIndex];
+  const totalQuestions = state.questionOrder?.length || (state.questions || TRIVIA_BANK).length;
+  const question = currentQ < totalQuestions ? (state.questions || TRIVIA_BANK)[questionIndex] : null;
   const revealed = state.revealed || false;
   const answers = state.answers || {};
   const userAnswer = answers[APP.player.name];
@@ -10537,7 +10409,7 @@ function renderRegularTrivia() {
         style="${style}border-radius:12px;padding:16px 20px;margin-bottom:12px;
         cursor:${cursor};transition:all 0.3s;display:flex;justify-content:space-between;
         align-items:center;">
-        <span style="font-size:1.1rem;">${opt}</span>
+        <span style="font-size:1.1rem;">${escapeHtml(opt)}</span>
         ${revealed ? `
           <span style="background:var(--accent);color:var(--bg);padding:6px 14px;
             border-radius:20px;font-size:0.85rem;font-weight:700;">${voteCount}</span>
@@ -10549,7 +10421,7 @@ function renderRegularTrivia() {
   return `
     <div class="header">
       <h1 style="font-size:2rem;font-weight:700;">🧠 Trivia Battle</h1>
-      <p class="tagline">Question ${currentQ + 1} of ${TRIVIA_BANK.length} • Room: ${safeRoomCode}</p>
+      <p class="tagline">Question ${currentQ + 1} of ${totalQuestions} • Room: ${safeRoomCode}</p>
     </div>
     
     ${isHost ? '<button class="btn-secondary" data-action="end-activity">← End Activity</button>' : ''}
@@ -10558,7 +10430,7 @@ function renderRegularTrivia() {
       border-radius:var(--radius);padding:40px 30px;margin:30px 0;text-align:center;">
       <div style="font-family:'Fraunces',serif;font-size:${APP.presentationMode ? '2.5rem' : '1.8rem'};
         font-weight:700;line-height:1.4;">
-        ${question.q}
+        ${escapeHtml(question.q)}
       </div>
     </div>
     
@@ -10572,7 +10444,7 @@ function renderRegularTrivia() {
     
     ${isHost ? `
       <button class="btn-primary" data-action="${revealed ? 'next-regular-trivia' : 'reveal-regular-answer'}">
-        ${revealed ? (currentQ < TRIVIA_BANK.length - 1 ? 'Next Question' : 'View Final Results') : 'Reveal Answer'}
+        ${revealed ? (currentQ < totalQuestions - 1 ? 'Next Question' : 'View Final Results') : 'Reveal Answer'}
       </button>
     ` : ''}
   `;
@@ -11178,7 +11050,8 @@ function renderLightningTrivia() {
   const state = APP.room.activityState || {};
   const currentQ = state.currentQ || 0;
   const questionIndex = state.questionOrder?.[currentQ] ?? currentQ;
-  const question = TRIVIA_BANK[questionIndex];
+  const totalQuestions = state.questionOrder?.length || (state.questions || TRIVIA_BANK).length;
+  const question = currentQ < totalQuestions ? (state.questions || TRIVIA_BANK)[questionIndex] : null;
   const revealed = state.revealed || false;
   const answers = state.answers || {};
   const reactions = (state.reactions || []).filter(r => Date.now() - (r.ts || 0) < 3000);
@@ -11240,7 +11113,7 @@ function renderLightningTrivia() {
     answerButtons += `
       <button type="button" class="${buttonClass}" ${actionAttrs} ${disabledAttr} aria-pressed="${isUserAnswer ? 'true' : 'false'}" style="${revealStyle}">
         ${badge}
-        ${String.fromCharCode(65 + i)}. ${opt}
+        ${String.fromCharCode(65 + i)}. ${escapeHtml(opt)}
       </button>
     `;
   });
@@ -11291,7 +11164,7 @@ function renderLightningTrivia() {
   return `
     <div class="header">
       <h1 style="font-size:2rem;font-weight:700;margin-bottom:5px;">⚡ Lightning Trivia</h1>
-      <p class="tagline">Question ${currentQ + 1} of ${TRIVIA_BANK.length} • Room: ${safeRoomCode}</p>
+      <p class="tagline">Question ${currentQ + 1} of ${totalQuestions} • Room: ${safeRoomCode}</p>
     </div>
     
     ${isHost ? '<button class="btn-secondary" data-action="end-activity">← End Activity</button>' : ''}
@@ -11318,7 +11191,7 @@ function renderLightningTrivia() {
       border-radius:var(--radius);padding:40px 30px;margin-bottom:30px;text-align:center;">
       <div style="font-family:'Fraunces',serif;font-size:${APP.presentationMode ? '2.5rem' : '1.8rem'};
         font-weight:700;line-height:1.4;margin-bottom:30px;">
-        ${question.q}
+        ${escapeHtml(question.q)}
       </div>
       
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:800px;margin:0 auto;">
@@ -11351,7 +11224,7 @@ function renderLightningTrivia() {
 
     ${isHost ? `
       <button class="btn-primary" data-action="${revealed ? 'next-question' : 'reveal-answer'}">
-        ${revealed ? (currentQ < TRIVIA_BANK.length - 1 ? 'Next Question' : 'View Final Results') : 'Reveal Answer'}
+        ${revealed ? (currentQ < totalQuestions - 1 ? 'Next Question' : 'View Final Results') : 'Reveal Answer'}
       </button>
     ` : ''}
   `;

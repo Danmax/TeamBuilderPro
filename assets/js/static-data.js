@@ -1,4 +1,5 @@
-window.TEAM_BUILDER_STATIC_DATA = {
+(function(root) {
+const data = {
   AVATAR_OPTIONS: [
     '😀', '😎', '🤓', '🧠', '🚀', '🔥', '⚡', '💡', '🎯', '🏆',
     '👨‍💼', '👩‍💼', '🧑‍💻', '👨‍🎨', '👩‍🔬', '🧑‍🚀',
@@ -509,3 +510,7 @@ window.TEAM_BUILDER_STATIC_DATA = {
     { id: 'did-you-know', label: 'Did You Know?', badge: 'Did You Know?', accent: '#f97316' }
   ]
 };
+
+if (typeof module !== 'undefined' && module.exports) module.exports = data;
+else root.TEAM_BUILDER_STATIC_DATA = data;
+})(typeof window !== 'undefined' ? window : globalThis);
