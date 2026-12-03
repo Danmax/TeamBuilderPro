@@ -7,10 +7,10 @@
     features: ['none', 'freckles', 'rosy', 'beautySpot', 'scar', 'facePaint', 'stars'],
     facialHair: ['none', 'stubble', 'mustache', 'goatee', 'beard'],
     nose: ['button', 'small', 'wide', 'pointed', 'round'], mouth: ['smile', 'grin', 'small', 'wow', 'laugh', 'smirk', 'tongue'],
-    hair: ['short', 'side', 'curly', 'long', 'bun', 'bald', 'bob', 'pixie', 'spiky', 'afro', 'braids', 'ponytail', 'mohawk', 'locs'], shirt: ['tee', 'stripes', 'hoodie', 'jacket', 'overalls', 'jersey', 'sweater', 'collared'],
+    hair: ['short', 'side', 'curly', 'long', 'bun', 'bald', 'bob', 'pixie', 'spiky', 'afro', 'braids', 'ponytail', 'mohawk', 'locs'], shirt: ['tee', 'stripes', 'hoodie', 'jacket', 'overalls', 'jersey', 'sweater', 'collared', 'christmasSweater', 'santaCoat', 'elfTunic'],
     pants: ['straight', 'shorts', 'wide'], shoes: ['sneakers', 'boots', 'slipons'], hands: ['relaxed', 'wave', 'peace', 'mittens'],
-    hat: ['none', 'cap', 'beanie', 'crown', 'bucket', 'beret', 'party'], accessories: ['none', 'glasses', 'sunglasses', 'earrings', 'headphones', 'scarf', 'roundGlasses', 'goggles', 'bow', 'flower', 'necklace', 'bowtie', 'hearingAid'],
-    background: ['none', 'sky', 'mint', 'sunset', 'lavender', 'confetti']
+    hat: ['none', 'cap', 'beanie', 'crown', 'bucket', 'beret', 'party', 'santa', 'elf', 'antlers'], accessories: ['none', 'glasses', 'sunglasses', 'earrings', 'headphones', 'scarf', 'roundGlasses', 'goggles', 'bow', 'flower', 'necklace', 'bowtie', 'hearingAid', 'candyCane', 'jingleBells'],
+    background: ['none', 'sky', 'mint', 'sunset', 'lavender', 'confetti', 'snowfall', 'christmasTree']
   };
   const PALETTES = {
     skinColor: ['#f4c5a0', '#f8dbbf', '#dba77e', '#b87d57', '#895636', '#603d2d', '#89b9cf', '#a7c79a'],
@@ -23,6 +23,15 @@
     accessoryColor: ['#53495f', '#c59743', '#759aa3', '#b96e76', '#c4c5ce', '#5c816e'],
     backgroundColor: ['#e7f2fa', '#e5f1e6', '#fbecd9', '#eee6f4', '#f8e5e9', '#e5eded']
   };
+  // Themes constrain the wardrobe after randomizing; all parts remain editable.
+  const RANDOM_THEMES = {
+    any: { label: 'Anything goes', looks: [] },
+    christmas: { label: 'Christmas party', looks: ['santa', 'elf', 'reindeer', 'winter'] },
+    santa: { label: 'Santa’s workshop', parts: { hat: ['santa'], shirt: ['santaCoat'], shoes: ['boots'], accessories: ['jingleBells', 'candyCane', 'scarf'], background: ['snowfall', 'christmasTree'], shirtColor: ['#bf3344'], hatColor: ['#bf3344'], pantsColor: ['#bf3344', '#264c3b'], shoesColor: ['#343b4b'], accessoryColor: ['#d4b45f', '#bf3344'] } },
+    elf: { label: 'Merry elves', parts: { hat: ['elf'], shirt: ['elfTunic'], shoes: ['boots'], accessories: ['candyCane', 'jingleBells'], background: ['christmasTree', 'snowfall'], shirtColor: ['#28734d'], hatColor: ['#28734d'], pantsColor: ['#bf3344'], accessoryColor: ['#d4b45f'] } },
+    reindeer: { label: 'Reindeer crew', parts: { hat: ['antlers'], shirt: ['christmasSweater', 'sweater'], hands: ['mittens', 'wave'], accessories: ['jingleBells', 'scarf'], background: ['snowfall'], shirtColor: ['#996b47', '#bf3344'], hatColor: ['#996b47'], accessoryColor: ['#bf3344', '#d4b45f'] } },
+    winter: { label: 'Winter wonderland', parts: { hat: ['beanie', 'santa'], shirt: ['christmasSweater', 'sweater'], hands: ['mittens'], shoes: ['boots'], accessories: ['scarf'], background: ['snowfall'], shirtColor: ['#42699b', '#f0e8d7', '#bf3344'], hatColor: ['#42699b', '#bf3344'], accessoryColor: ['#bf3344', '#42699b'] } }
+  };
   const DEFAULT = { version: 1, type: 'person', body: 'classic', eyes: 'round', nose: 'button', mouth: 'smile', hair: 'side', shirt: 'tee', pants: 'straight', shoes: 'sneakers', hands: 'relaxed', hat: 'none', accessories: 'none', background: 'sky' };
   Object.assign(DEFAULT, { head: 'oval', style: 'classic', eyebrows: 'natural', features: 'none', facialHair: 'none' });
   Object.entries(PALETTES).forEach(([key, values]) => { DEFAULT[key] = values[0]; });
@@ -33,11 +42,17 @@
     for (const key of Object.keys(PALETTES)) if (typeof source[key] === 'string' && /^#[0-9a-f]{6}$/i.test(source[key])) result[key] = source[key].toLowerCase();
     return result;
   }
-  function randomize(random = Math.random) {
+  function randomize(random = Math.random, theme = 'any') {
     const result = { ...DEFAULT };
     const pick = list => list[Math.max(0, Math.min(list.length - 1, Math.floor(random() * list.length)))];
     for (const [key, choices] of Object.entries(OPTIONS)) result[key] = pick(choices);
     for (const [key, choices] of Object.entries(PALETTES)) result[key] = pick(choices);
+    const selected = Object.hasOwn(RANDOM_THEMES, theme) ? RANDOM_THEMES[theme] : RANDOM_THEMES.any;
+    const look = selected.looks?.length ? RANDOM_THEMES[pick(selected.looks)] : selected;
+    if (look.parts) {
+      result.style = 'classic';
+      for (const [key, choices] of Object.entries(look.parts)) result[key] = pick(choices);
+    }
     return result;
   }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -52,7 +67,11 @@
     const skin = c.skinColor, hair = c.hairColor;
     const width = { classic: 24, slim: 18, round: 31, tall: 22 }[c.body];
     const top = 113, bottom = c.body === 'tall' ? 158 : 164, shoeY = c.shoes === 'boots' ? 180 : 186;
-    const background = c.background === 'none' ? '' : `<rect x="2" y="2" width="156" height="202" rx="35" fill="${c.backgroundColor}"/>${c.background === 'sky' ? '<path d="M15 47Q14 37 27 37Q29 22 43 31Q60 27 59 45Z" fill="white" opacity=".7"/><circle cx="132" cy="31" r="12" fill="#fff9da" opacity=".8"/>' : c.background === 'mint' ? '<path d="M3 164Q45 117 89 157Q130 114 158 148V170H3Z" fill="#afcebb" opacity=".5"/>' : c.background === 'sunset' ? '<circle cx="118" cy="69" r="32" fill="#f1c999" opacity=".65"/><path d="M3 164Q50 137 158 159" stroke="#d9a787" stroke-width="8" opacity=".3"/>' : c.background === 'lavender' ? '<circle cx="34" cy="42" r="18" fill="#b8a3d1" opacity=".3"/><circle cx="139" cy="130" r="23" fill="#cbb9dc" opacity=".3"/>' : '<g fill="#c8a762"><circle cx="24" cy="35" r="3"/><circle cx="137" cy="69" r="3"/><path d="M21 127l5-8 3 9M126 25l4-7 3 8"/></g><g fill="#b393bd"><path d="M27 74l5-3 3 5-5 3M130 115l5-3 3 5-5 3"/></g>'}`;
+    const seasonalScenes = {
+      snowfall: '<path d="M3 170Q45 149 83 171Q122 152 157 167V204H3Z" fill="white"/><g fill="white"><circle cx="24" cy="35" r="3"/><circle cx="132" cy="48" r="4"/><circle cx="32" cy="96" r="3"/><circle cx="135" cy="124" r="3"/><circle cx="80" cy="16" r="3"/><circle cx="20" cy="145" r="2"/></g>',
+      christmasTree: '<path d="M128 97L109 130H118L103 155H153L138 130H147Z" fill="#28734d"/><path d="M128 88l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z" fill="#e6bd53"/><path d="M128 155V170" stroke="#996b47" stroke-width="6"/><g fill="#bf3344"><circle cx="123" cy="126" r="3"/><circle cx="136" cy="143" r="3"/></g><path d="M12 170H37V194H12Z" fill="#bf3344"/><path d="M24 170V194M12 181H37" stroke="#e6bd53" stroke-width="3"/>'
+    };
+    const background = c.background === 'none' ? '' : `<rect x="2" y="2" width="156" height="202" rx="35" fill="${c.backgroundColor}"/>${seasonalScenes[c.background] || (c.background === 'sky' ? '<path d="M15 47Q14 37 27 37Q29 22 43 31Q60 27 59 45Z" fill="white" opacity=".7"/><circle cx="132" cy="31" r="12" fill="#fff9da" opacity=".8"/>' : c.background === 'mint' ? '<path d="M3 164Q45 117 89 157Q130 114 158 148V170H3Z" fill="#afcebb" opacity=".5"/>' : c.background === 'sunset' ? '<circle cx="118" cy="69" r="32" fill="#f1c999" opacity=".65"/><path d="M3 164Q50 137 158 159" stroke="#d9a787" stroke-width="8" opacity=".3"/>' : c.background === 'lavender' ? '<circle cx="34" cy="42" r="18" fill="#b8a3d1" opacity=".3"/><circle cx="139" cy="130" r="23" fill="#cbb9dc" opacity=".3"/>' : '<g fill="#c8a762"><circle cx="24" cy="35" r="3"/><circle cx="137" cy="69" r="3"/><path d="M21 127l5-8 3 9M126 25l4-7 3 8"/></g><g fill="#b393bd"><path d="M27 74l5-3 3 5-5 3M130 115l5-3 3 5-5 3"/></g>')}`;
     const hands = c.hands === 'wave' || c.hands === 'peace'
       ? `<path d="M${80 + width - 2} 120Q126 114 129 88" fill="none" stroke="${c.shirtColor}" stroke-width="12" stroke-linecap="round"/><circle cx="130" cy="83" r="7" fill="${skin}"/>${c.hands === 'peace' ? `<path d="M127 81L124 69M132 81L137 70" stroke="${skin}" stroke-width="5" stroke-linecap="round"/>` : `<path d="M127 81L122 73M131 79L131 69M135 82L140 76" stroke="${skin}" stroke-width="4" stroke-linecap="round"/>`}`
       : `<path d="M${80 + width - 2} 120L${80 + width + 10} 152" stroke="${c.shirtColor}" stroke-width="12" stroke-linecap="round"/><circle cx="${80 + width + 11}" cy="156" r="7" fill="${c.hands === 'mittens' ? c.accessoryColor : skin}"/>`;
@@ -115,11 +134,16 @@
       tongue: '<path d="M69 93Q80 107 92 93Z" fill="#714844"/><path d="M78 98H87V103Q82 112 78 103Z" fill="#e58b98"/>'
     });
     Object.assign(hats, {
+      santa: `<path d="M44 48Q48 8 88 8Q115 8 128 37L113 40Q99 21 96 35L112 49Z" fill="${c.hatColor}"/><rect x="42" y="45" width="75" height="14" rx="7" fill="#fff8ed"/><circle cx="125" cy="39" r="9" fill="#fff8ed"/>`,
+      elf: `<path d="M44 49L82 4Q91 27 117 31L110 49Z" fill="${c.hatColor}"/><path d="M44 47H113L105 60L94 49L82 61L69 49L56 60Z" fill="#bf3344"/><circle cx="116" cy="31" r="5" fill="#e6bd53"/>`,
+      antlers: `<g fill="none" stroke="${c.hatColor}" stroke-width="5" stroke-linecap="round"><path d="M57 49L42 29L39 8M44 31L27 25L23 14M40 20L51 10M103 49L118 29L121 8M116 31L133 25L137 14M120 20L109 10"/></g><path d="M49 51Q80 35 111 51" fill="none" stroke="#bf3344" stroke-width="7"/>`,
       bucket: `<path d="M53 22H106L112 49L126 60Q80 72 34 60L48 49Z" fill="${c.hatColor}"/><path d="M48 49Q80 55 112 49" fill="none" stroke="white" stroke-opacity=".4" stroke-width="3"/>`,
       beret: `<path d="M41 44Q34 23 74 18Q123 10 119 42L108 54H51Z" fill="${c.hatColor}"/><path d="M81 19l4-9" stroke="${c.hatColor}" stroke-width="5"/>`,
       party: `<path d="M48 48L80 3L112 48Z" fill="${c.hatColor}"/><path d="M62 30l30 8M70 18l14 4" stroke="white" stroke-opacity=".6" stroke-width="4"/><circle cx="80" cy="6" r="5" fill="${c.accessoryColor}"/>`
     });
     Object.assign(accessories, {
+      candyCane: '<path d="M126 161V132C126 120 142 120 142 132" fill="none" stroke="#fff8ed" stroke-width="7" stroke-linecap="round"/><path d="M123 153l6-4M123 141l6-4M126 129l5 3M135 124l1 6" stroke="#bf3344" stroke-width="3"/>',
+      jingleBells: `<path d="M62 115Q80 133 98 115" fill="none" stroke="${c.accessoryColor}" stroke-width="3"/><g fill="${c.accessoryColor}" stroke="#886527" stroke-width="1"><circle cx="71" cy="125" r="5"/><circle cx="89" cy="125" r="5"/></g><path d="M68 127h6M86 127h6" stroke="#886527" stroke-width="1.5"/>`,
       roundGlasses: `<g fill="none" stroke="${c.accessoryColor}" stroke-width="2.5"><circle cx="66" cy="74" r="11"/><circle cx="94" cy="74" r="11"/><path d="M77 73H83M55 72H47M105 72H113"/></g>`,
       goggles: `<path d="M44 73H116" stroke="${c.accessoryColor}" stroke-width="7"/><g fill="#b6e1ea" fill-opacity=".65" stroke="${c.accessoryColor}" stroke-width="4"><rect x="53" y="64" width="24" height="21" rx="8"/><rect x="83" y="64" width="24" height="21" rx="8"/></g>`,
       bow: `<path d="M94 39L79 28V50L94 43L109 53V28Z" fill="${c.accessoryColor}"/><circle cx="94" cy="41" r="5" fill="${c.hatColor}"/>`,
@@ -129,6 +153,9 @@
       hearingAid: `<path d="M117 68Q126 66 122 80L119 86" fill="none" stroke="${c.accessoryColor}" stroke-width="5" stroke-linecap="round"/><path d="M119 83L115 78" stroke="${c.accessoryColor}" stroke-width="2"/>`
     });
     const outfitDetails = {
+      christmasSweater: '<path d="M65 114Q80 126 95 114M58 157H102" fill="none" stroke="#fff8ed" stroke-width="4"/><path d="M80 127L69 140H75L65 151H95L85 140H91Z" fill="#fff8ed"/><g fill="#e6bd53"><circle cx="61" cy="134" r="2"/><circle cx="99" cy="134" r="2"/></g>',
+      santaCoat: `<path d="M80 121V163M${80 - width} 160H${80 + width}" stroke="#fff8ed" stroke-width="7"/><path d="M${80 - width} 148H${80 + width}" stroke="#343b4b" stroke-width="7"/><rect x="75" y="144" width="10" height="8" rx="1" fill="none" stroke="#e6bd53" stroke-width="2"/>`,
+      elfTunic: '<path d="M64 114L70 130L80 119L90 130L97 114" fill="#bf3344"/><path d="M58 155H102" stroke="#343b4b" stroke-width="5"/><rect x="76" y="152" width="8" height="6" fill="#e6bd53"/><circle cx="80" cy="138" r="3" fill="#e6bd53"/>',
       overalls: `<path d="M${80 - width + 5} 114V146M${80 + width - 5} 114V146" stroke="${c.pantsColor}" stroke-width="7"/><path d="M64 133H96V166H64Z" fill="${c.pantsColor}"/><path d="M72 140H88V150H72Z" fill="none" stroke="white" stroke-opacity=".4" stroke-width="2"/>`,
       jersey: '<path d="M68 113Q80 128 92 113" fill="none" stroke="white" stroke-width="4"/><text x="80" y="150" text-anchor="middle" fill="white" font-size="22" font-family="sans-serif" font-weight="bold">7</text>',
       sweater: '<path d="M67 113Q80 125 93 113M57 159H103" fill="none" stroke="white" stroke-opacity=".45" stroke-width="4"/><path d="M68 131l6 7-6 7 6 7M84 131l6 7-6 7 6 7" fill="none" stroke="white" stroke-opacity=".35" stroke-width="2"/>',
@@ -138,7 +165,7 @@
     const nose = c.nose === 'pointed' ? '<path d="M78 78L87 87H77" fill="#a27159" opacity=".5"/>' : c.nose === 'round' ? '<circle cx="80" cy="85" r="6" fill="#a27159" opacity=".4"/>' : c.nose === 'small' ? '<path d="M80 78L77 86L83 86" fill="none" stroke="#8e6251" stroke-width="1.8" opacity=".6"/>' : c.nose === 'wide' ? '<ellipse cx="80" cy="85" rx="7" ry="4" fill="#855846" opacity=".45"/>' : '<ellipse cx="80" cy="84" rx="4" ry="3.5" fill="#a27159" opacity=".4"/>';
     return `<span class="plaza-avatar character-avatar ${escape(className)}" aria-hidden="true"><svg viewBox="0 0 160 210" focusable="false">${background}<ellipse cx="80" cy="197" rx="37" ry="5" fill="#315267" opacity=".13"/>${pants}<path d="M57 ${shoeY}H75V195H54Q50 190 57 ${shoeY}ZM86 ${shoeY}H102Q111 189 108 195H85Z" fill="${c.shoesColor}"/>${c.shoes === 'sneakers' ? '<path d="M57 188H72M89 188H103" stroke="white" opacity=".6" stroke-width="2"/>' : ''}<path d="M${80 - width + 2} 120L${80 - width - 10} 152" stroke="${c.shirtColor}" stroke-width="12" stroke-linecap="round"/><circle cx="${80 - width - 11}" cy="156" r="7" fill="${c.hands === 'mittens' ? c.accessoryColor : skin}"/>${hands}<path d="M${80 - width} ${top}Q80 104 ${80 + width} ${top}L${80 + width + 4} ${bottom}Q80 ${bottom + 9} ${80 - width - 4} ${bottom}Z" fill="${c.shirtColor}"/>${c.shirt === 'stripes' ? `<path d="M${80 - width} 129H${80 + width}M${80 - width - 1} 142H${80 + width + 1}M${80 - width - 2} 155H${80 + width + 2}" stroke="white" opacity=".38" stroke-width="5"/>` : c.shirt === 'hoodie' ? '<path d="M68 117L72 135M92 117L88 135M66 146Q80 154 96 146L94 157H68Z" fill="none" stroke="white" opacity=".32" stroke-width="2"/>' : c.shirt === 'jacket' ? '<path d="M69 112L78 129L80 162L83 129L93 112" fill="none" stroke="white" opacity=".5" stroke-width="3"/>' : '<path d="M67 114Q80 124 94 114" fill="none" stroke="white" opacity=".4" stroke-width="3"/>'}${outfitDetails[c.shirt] || ''}<path d="M72 103H88V116Q80 122 72 116Z" fill="${skin}"/>${face}<path d="${brows[c.eyebrows]}" fill="none" stroke="${hair}" stroke-width="${c.eyebrows === 'thick' ? 5 : 2}" stroke-linecap="round"/>${eyeDetail(67)}${eyeDetail(93)}${nose}${faceFeatures[c.features]}<g fill="${hair}" stroke="${hair}">${facialHairs[c.facialHair]}</g>${mouths[c.mouth]}${c.type === 'cat' ? '<path d="M55 86L34 81M55 91L32 93M105 86L126 81M105 91L128 93" stroke="#786252" opacity=".5" stroke-width="1.5"/>' : ''}<path d="${hairs[c.hair]}" fill="${hair}"/>${hats[c.hat]}${accessories[c.accessories]}</svg>${emoji ? `<span class="plaza-avatar-badge">${escape(emoji)}</span>` : ''}</span>`;
   }
-  const api = { OPTIONS, PALETTES, DEFAULT, normalize, randomize, render };
+  const api = { OPTIONS, PALETTES, RANDOM_THEMES, DEFAULT, normalize, randomize, render };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TeamBuilderCharacter = api;
 })(typeof window === 'undefined' ? globalThis : window);

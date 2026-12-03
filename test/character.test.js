@@ -50,10 +50,11 @@ test('editor exposes expanded options and selections update the live preview', (
   const vm = require('node:vm');
   const fs = require('node:fs');
   const actions = {};
+  const listeners = {};
   const preview = { innerHTML: '', setAttribute() {} };
   const context = {
     APP: { player: { name: 'Player', avatar: '🦊', character: C.DEFAULT } }, render() {},
-    document: { addEventListener() {}, getElementById: id => id === 'characterPreview' ? preview : null, querySelector() {}, querySelectorAll: () => [] },
+    document: { addEventListener(name, handler) { listeners[name] = handler; }, getElementById: id => id === 'characterPreview' ? preview : null, querySelector() {}, querySelectorAll: () => [] },
     window: { TeamBuilderCharacter: C, TEAM_BUILDER_ACTIVITY_REGISTRY: { registerAction: (key, handler) => { actions[key] = handler; } } }
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../assets/js/character-editor'), 'utf8'), context);
@@ -66,6 +67,31 @@ test('editor exposes expanded options and selections update the live preview', (
     assert.doesNotMatch(markup, /undefined|NaN/);
   }
   for (const [key, options] of Object.entries(C.OPTIONS)) for (const value of options) assert.ok(seen.has(`${key}:${value}`), `${key}: ${value} is reachable`);
+  listeners.change({ target: { id: 'characterRandomTheme', value: 'santa' } });
+  actions['character-surprise']();
+  actions['character-tab']({ dataset: { category: 'extras' } });
+  assert.match(context.window.TeamBuilderCharacterEditor.render(), /data-char-value="santa" aria-pressed="true"/);
+  assert.match(context.window.TeamBuilderCharacterEditor.render(), /value="santa" selected/);
+  actions['open-character-creator']();
   actions['character-choose']({ dataset: { charField: 'head', charValue: 'diamond' } });
   assert.equal(preview.innerHTML, C.render({ ...C.DEFAULT, head: 'diamond' }, '🦊'));
+});
+
+
+test('Christmas random themes produce editable, persistent looks for every character type', () => {
+  for (const theme of Object.keys(C.RANDOM_THEMES)) for (const random of [() => 0, () => .5, () => 1]) {
+    const character = C.randomize(random, theme);
+    assert.deepEqual(C.normalize(JSON.parse(JSON.stringify(character))), character);
+    assert.doesNotMatch(C.render(character), /undefined|NaN/);
+    if (theme !== 'any') {
+      assert.equal(character.style, 'classic');
+      assert.ok(['snowfall', 'christmasTree'].includes(character.background));
+      const look = C.RANDOM_THEMES[theme];
+      if (look.parts) for (const [field, choices] of Object.entries(look.parts)) assert.ok(choices.includes(character[field]), `${theme} constrains ${field}`);
+    }
+  }
+  const hats = new Set(Array.from({ length: 4 }, (_, index) => C.randomize(() => (index + .1) / 4, 'christmas').hat));
+  assert.ok(hats.has('santa')); assert.ok(hats.has('elf')); assert.ok(hats.has('antlers'));
+  assert.equal(C.randomize(() => .8, 'christmas').accessories, 'scarf');
+  assert.deepEqual(C.randomize(() => .5, 'unknown'), C.randomize(() => .5));
 });

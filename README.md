@@ -394,3 +394,12 @@ Open **Wallet** from the session lobby, profile, or a Spades/poker/Blackjack tab
 Ties, bots, spectators, unfinished matches, and free practice chips generate no rewards. Other games continue to award their existing XP; coin rewards are only enabled for the server-validated games above. Blackjack/poker wins settle chips without awarding additional reward points.
 
 Wallet ownership uses a secret saved with this browser profile. Keep its site data to retain access; this is not cross-device account sign-in. The server stores balances, award receipts, action IDs, and coin-table escrow together in the backend-only `private_coin_wallets` database record (or owner-only `DATA_DIR/coin-wallets.json` in local development). One serialized atomic update prevents repeated awards, duplicate exchanges, and concurrent overspending. A private `coin-reward-outbox.json` retains verified rewards until their wallet credit succeeds, including across an activity change or restart. Coin-table hands restore from this record after restart; orphaned escrow is refunded when its table no longer exists. This supports the existing single-process backend; multiple workers require database locking and a shared room coordinator.
+
+
+## Christmas party
+
+In **Create Character**, choose a **Random look theme** and press **Surprise me** for Christmas party, Santa, elf, reindeer, or winter looks. Santa/elf hats, antlers, Christmas sweaters, Santa coats, elf tunics, candy canes, bells, snowfall, and tree backgrounds are also individually editable under Outfit, Extras, and Background. Save to apply the character to your profile and room.
+
+Hosts can load **Spin Wheel → Set the mood → Christmas party**, choose **Christmas** in Memory's **New round & options**, or select Christmas presets in **Create themed questions**. Question presets prepare the existing content-generation workflow; they do not ship a new question bank.
+
+See [the Christmas multiplayer party plan](CHRISTMAS_PARTY_PLAN.md) for a 60-minute agenda, setup, scoring, and proposed future games.

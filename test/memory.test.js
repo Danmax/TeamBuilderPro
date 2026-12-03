@@ -7,13 +7,16 @@ function pairIndices(secret, value = secret.deck[0]) { return secret.deck.flatMa
 
 test('Memory creates supported sizes and themes with paired private cards and a hidden public board', () => {
   for (const pairCount of [6, 8, 12]) {
-    const { game, secret } = round(players, { pairCount, theme: 'space' });
-    assert.equal(game.cards.length, pairCount * 2);
-    assert.equal(game.theme, 'space');
-    assert.ok(game.cards.every(card => card.value === null));
-    assert.equal('deck' in game, false);
-    assert.ok(Memory.normalizeSecret(secret));
-    for (let value = 0; value < pairCount; value++) assert.equal(secret.deck.filter(item => item === value).length, 2);
+    for (const theme of Object.keys(Memory.THEMES)) {
+      const { game, secret } = round(players, { pairCount, theme });
+      assert.equal(game.cards.length, pairCount * 2);
+      assert.equal(game.theme, theme);
+      assert.equal(new Set(Memory.THEMES[theme].symbols.slice(0, pairCount)).size, pairCount);
+      assert.ok(game.cards.every(card => card.value === null));
+      assert.equal('deck' in game, false);
+      assert.ok(Memory.normalizeSecret(secret));
+      for (let value = 0; value < pairCount; value++) assert.equal(secret.deck.filter(item => item === value).length, 2);
+    }
   }
   const fallback = round([], { pairCount: 100, theme: 'unknown' }).game;
   assert.equal(fallback.pairCount, 8);

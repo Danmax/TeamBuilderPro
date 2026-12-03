@@ -1,5 +1,6 @@
 (function (root) {
   const THEMES = {
+    christmas: { label: 'Christmas', symbols: ['🎄', '🎅', '🎁', '⛄', '🔔', '🦌', '🍪', '🧦', '🛷', '❄️', '🕯️', '⭐'] },
     animals: { label: 'Animals', symbols: ['🐶', '🐱', '🦊', '🐻', '🐼', '🐸', '🐵', '🦁', '🐨', '🐷', '🐙', '🦋'] },
     space: { label: 'Space', symbols: ['🚀', '🌍', '🌙', '⭐', '🪐', '☄️', '🛸', '👽', '🛰️', '🌌', '👩‍🚀', '☀️'] },
     food: { label: 'Food', symbols: ['🍎', '🍋', '🍇', '🍓', '🍉', '🥑', '🥕', '🍕', '🍩', '🍪', '🍒', '🌽'] }
